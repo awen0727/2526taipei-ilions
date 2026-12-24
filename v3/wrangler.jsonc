@@ -1,0 +1,6 @@
+{
+  // 純靜態網站：只有 public/ 會公開，後端原始碼與測試不會被發布
+  "name": "ilions-checkin",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" }
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://*.line-scdn.net; style-src 'self'; img-src 'self' data: https://*.line-scdn.net; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.line.me https://*.line-scdn.net; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex">
+  <title>群愛獅子會簽到</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js" defer></script>
+  <script type="module" src="js/member.js"></script>
+</head>
+<body class="member">
+  <header class="top">
+    <img src="assets/logo.png" alt="" width="48" height="48">
+    <div><h1>群愛獅子會</h1><p id="who">會員簽到</p></div>
+    <a id="adminLink" href="admin.html" hidden>管理台</a>
+  </header>
+  <main id="app"><section class="card"><p>正在確認您的身分…</p></section></main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

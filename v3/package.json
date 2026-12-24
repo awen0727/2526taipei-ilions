@@ -1,0 +1,9 @@
+{
+  "name": "ilions-checkin-v3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev/server.mjs",
+    "test": "node --test"
+  }
+}
