@@ -6,7 +6,7 @@
 | `admin.html` | 現場人員、管理員、擁有者 | 櫃台簽到、會員、活動、職位、統計、設定 |
 | `board.html` | 投影電腦 | 顯示簽到 QR Code 與到場名單 |
 
-後端是 Google Apps Script，資料放在 Google 試算表，不需要另外付費的主機。
+網頁放在 Cloudflare（只發布 `public/`），後端是 Google Apps Script，資料放在 Google 試算表。
 V3 沿用 V2 的試算表格式，`setup()` 只補上缺少的分頁與欄位，既有會員、綁定與出席紀錄都會保留。
 
 ## 先在電腦上試用
@@ -45,16 +45,34 @@ cd v3 && npm test
 5. 在編輯器執行 `setup`，同意授權。
 6. 「部署 → 新增部署作業 → 網頁應用程式」，執行身分選「我」，存取權選「所有人」，複製 `/exec` 網址。
 
-### 3. 建立 LIFF
+### 3. 把網站放上 Cloudflare
+
+1. 先把 V3 合併到 `main`。
+2. Cloudflare 後台進入 Workers & Pages，建立 Worker 並連接這個 GitHub 儲存庫。
+3. 設定：
+
+| 欄位 | 內容 |
+|---|---|
+| 專案名稱 | `ilions-checkin`（要和 `wrangler.jsonc` 的 `name` 相同） |
+| Production branch | `main` |
+| Root directory | `v3` |
+| Build command | 留空 |
+| Deploy command | `npx wrangler deploy` |
+
+4. 部署後會得到 `https://ilions-checkin.<您的子網域>.workers.dev`。要用自己的網域，請先在該 Worker 的網域設定加入，再做下一步。
+
+之後每次更新 `main` 都會自動發布。使用自有網域時請保持 Rocket Loader 關閉，它會改寫網頁程式，被本站的安全政策擋下。
+
+### 4. 建立 LIFF 並填寫 `config.js`
 
 在同一個 LINE Login Channel 新增一個 LIFF App，不要改 V2 的：
 
-- Endpoint URL：`https://<帳號>.github.io/2526taipei-ilions/v3/`（結尾要有 `/`，管理台才能共用）
+- Endpoint URL：Cloudflare 網址的**根目錄**，例如 `https://ilions-checkin.<您的子網域>.workers.dev/`（管理台才能共用）
 - Scope：`openid`、`profile`
 
-### 4. 填寫 `config.js`
+把 Apps Script 的 `/exec` 網址與 LIFF ID 填入 `public/config.js`，推送到 `main`。這兩個值本來就是公開的，其他任何密鑰都不要寫進這個檔案。
 
-填入 `apiUrl` 與 `liffId`。這兩個值本來就是公開的，其他任何密鑰都不要寫進這個檔案。
+日後若更換網域，要同步修改 LIFF 的 Endpoint URL，看板也要重新配對。
 
 ### 5. 成為第一位擁有者
 
@@ -85,13 +103,14 @@ V3 演練正常後，**到 Apps Script 把 V1 與 V2 的部署作業封存**。�
 | 人不在現場也能簽到 | QR Code 每分鐘更換，掃描後換成只限本人、本場、10 分鐘的簽到票 |
 | 網頁注入惡意程式 (XSS) | 全部以純文字輸出，並以 CSP 限制可載入的程式來源 |
 | 試算表／CSV 公式注入 | 文字一律以純文字寫入，匯出時另外處理公式開頭 |
+| 網頁被嵌入釣魚網站 | `public/_headers` 禁止嵌入，並強制 HTTPS、關閉相機與定位等權限 |
 | 過度授權 | Apps Script 只能讀寫試算表與連線到 `api.line.me` |
 | 洩漏內部資訊 | 錯誤細節只留在執行紀錄；LINE userId 不傳到瀏覽器 |
 
 ### 仍然存在的限制
 
 - 現場的人若立刻把 QR Code 畫面傳給別人，對方在約 3 分鐘內仍可能完成簽到。名單會即時顯示在看板，現場可以察覺並由櫃台撤銷。
-- GitHub Pages 無法設定 HTTP 標頭，防嵌入是用程式判斷，強度不如 `frame-ancestors`。
+- Cloudflare 只保護網頁。Apps Script 網址仍可直接呼叫，所以權限檢查全部在後端執行，不依賴 Cloudflare。
 - LINE 官方 SDK 會持續更新，無法鎖定檔案雜湊，只能限制來源網域。
 - `noindex` 只請搜尋引擎不要收錄，不是存取限制。
 
@@ -108,4 +127,4 @@ V3 演練正常後，**到 Apps Script 把 V1 與 V2 的部署作業封存**。�
 
 ## 第三方程式
 
-`vendor/qrcode.mjs`：[qrcode-generator](https://www.npmjs.com/package/qrcode-generator) 2.0.4，MIT 授權。
+`public/vendor/qrcode.mjs`：[qrcode-generator](https://www.npmjs.com/package/qrcode-generator) 2.0.4，MIT 授權。

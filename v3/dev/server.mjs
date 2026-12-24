@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { extname, join, normalize, sep } from "node:path";
 import { createBackend } from "./gas-mock.mjs";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
+const root = fileURLToPath(new URL("../public", import.meta.url));
 const port = Number(process.env.PORT || 8080);
 const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png" };
 
