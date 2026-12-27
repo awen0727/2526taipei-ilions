@@ -1,0 +1,209 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { mf, setup } from "./helper.mjs";
+import { checkinToken } from "../src/auth.js";
+after(() => mf.dispose());
+const codeOf = url => new URL(url).searchParams.get("i");
+
+test("登入：未登入、偽造工作階段都被拒絕", async () => {
+  const { request } = await setup();
+  const post = body => request("/api", JSON.stringify(body));
+  assert.equal((await post({ action: "home" })).code, "LOGIN");
+  assert.equal((await post({ action: "login", idToken: "bad" })).code, "LOGIN");
+  const [, expires, sign] = (await post({ action: "login", idToken: "Ua" })).session.split(".");
+  assert.equal((await post({ action: "adminData", session: `Uo.${expires}.${sign}` })).code, "LOGIN");
+  assert.equal((await request("/api", "{bad")).code, "INPUT");
+});
+
+test("權限矩陣", async () => {
+  const { call, event } = await setup();
+  const eventId = await event(0);
+  const allow = {
+    rsvpFor: ["Ue", "Us"], manualCheckin: ["Ue", "Us"], undoCheckin: ["Ue", "Us"], display: ["Ue", "Us"], drawState: ["Ue", "Us"], drawSave: ["Ue", "Us"], draw: ["Ue", "Us"], drawAbsent: ["Ue", "Us"], drawReset: ["Ue", "Us"], saveEvent: ["Ue"], setEvent: ["Ue"], deleteEvent: ["Ue"], pushEvent: ["Ue"], pushPreview: ["Ue"], report: ["Ue", "Um"],
+    saveMember: ["Um"], termRoles: ["Um"], saveRoles: ["Um"], setActive: ["Um"], unbind: ["Um"], inviteMember: ["Um"], inviteBatch: ["Um"], lineCheck: [], connectBot: [], resolveApplication: ["Um"], importRoster: ["Um"], inviteAdmin: [], saveAdmin: [], removeAdmin: [], setGroup: [], saveSettings: [], auditLog: [], lineStatus: ["Ue"], installMenus: [], importOld: []
+  };
+  for (const [action, users] of Object.entries(allow)) {
+    for (const user of ["Ue", "Um", "Us"]) assert.equal((await call(user, action, { eventId: action === "deleteEvent" ? "none" : eventId })).code === "DENIED", !users.includes(user), `${user} ${action}`);
+    for (const user of ["Ua", "Ux"]) assert.equal((await call(user, action)).code, "DENIED", `${user} ${action}`);
+  }
+  assert.equal((await call("Uo", "constructor")).code, "INPUT");
+});
+
+test("個資只給會籍管理", async () => {
+  const { call, event } = await setup();
+  const eventId = await event(1);
+  for (const user of ["Ue", "Us"]) { const text = JSON.stringify(await call(user, "adminData")); assert.ok(!text.includes("0912345678") && !text.includes('"birthday"'), user); }
+  assert.ok(JSON.stringify(await call("Um", "adminData")).includes("0912345678"));
+  assert.deepEqual((await call("Ue", "adminData")).members.map(row => [row.member_id, row.position, row.group]), [["A", "秘書", "職員團隊"], ["B", "理事", "理事與委員"], ["C", "會員", "會員"]]);
+  assert.ok((await call("Ue", "rsvpFor", { eventId, memberId: "A", going: true, adults: 1, guests: "林小姐" })).ok);
+  await call("Us", "rsvpFor", { eventId, memberId: "C", going: true });
+  assert.equal((await call("Ue", "eventDetail", { eventId })).totals.total, 3);
+  assert.equal("admins" in await call("Ue", "adminData"), false);
+});
+
+test("管理者任期：邀請、到期失效、換人交接、總管理者只有一位", async () => {
+  const { call, today, at, rows } = await setup();
+  const ends = today(30);
+  assert.equal((await call("Uo", "inviteAdmin", { perms: ["events"], expires_on: today(-1) })).code, "INPUT");
+  assert.equal((await call("Uo", "inviteAdmin", { perms: ["owner"], expires_on: ends })).code, "INPUT");
+  const { url } = await call("Uo", "inviteAdmin", { perms: ["events", "onsite"], expires_on: ends, replaces: "ADUe" });
+  assert.ok((await call("Un", "inviteAccept", { code: codeOf(url), lineName: "新人" })).ok);
+  assert.equal((await call("Uy", "inviteAccept", { code: codeOf(url) })).code, "INVITE");
+  assert.equal((await call("Ue", "adminData")).code, "DENIED");
+  assert.deepEqual((await call("Un", "adminData")).admin.perms, ["events", "onsite"]);
+  assert.equal((await call("Uo", "removeAdmin", { adminId: "ADUo" })).code, "INPUT");
+  assert.equal((await call("Uq", "inviteAccept", { code: "owner-code" })).code, "INVITE");
+  at(`${today(31)}T00:10`);
+  assert.ok((await rows("SELECT * FROM admins WHERE name = '新人'")).length);
+});
+
+test("管理者任期到期隔天自動失效", async () => {
+  const { call, at, today } = await setup();
+  const { url } = await call("Uo", "inviteAdmin", { perms: ["events"], expires_on: today() });
+  await call("Un", "inviteAccept", { code: codeOf(url) });
+  assert.ok((await call("Un", "adminData")).ok);
+  at(`${today(1)}T00:01`);
+  const other = await import("../src/auth.js");
+  assert.equal(await other.adminOf((await import("./helper.mjs")).mf && { DB: await mf.getD1Database("DB") }, "Un"), null);
+});
+
+test("首次設定總管理者", async () => {
+  const { call, env } = await setup();
+  await env.DB.prepare("DELETE FROM admins").run();
+  assert.ok((await call("Uq", "inviteAccept", { code: "owner-code", lineName: "新任" })).ok);
+  assert.ok((await call("Uq", "adminData")).admin.owner);
+});
+
+test("報名規則與統計", async () => {
+  const { call, event, today } = await setup();
+  const eventId = await event(1);
+  assert.match((await call("Ua", "rsvp", { eventId, going: true, adults: 1, children: 2, vegetarian: 1 })).message, /4 位/);
+  assert.equal((await call("Ua", "rsvp", { eventId, going: true, vegetarian: 2 })).code, "INPUT");
+  assert.equal((await call("Ua", "rsvp", { eventId, going: true, adults: 1.5 })).code, "INPUT");
+  assert.equal((await call("Ub", "rsvp", { eventId, going: true })).code, "UNBOUND");
+  await call("Uc", "rsvp", { eventId, going: false });
+  assert.deepEqual((await call("Uo", "eventDetail", { eventId })).totals, { members: 1, adults: 1, children: 2, vegetarian: 1, declined: 1, total: 4 });
+  await call("Uo", "setEvent", { eventId, field: "reg_status", value: "closed" });
+  assert.equal((await call("Ua", "rsvp", { eventId, going: false })).code, "CLOSED");
+  assert.equal((await call("Uo", "deleteEvent", { eventId })).code, "INPUT");
+  assert.ok((await call("Uo", "deleteEvent", { eventId: await event(2) })).ok);
+  assert.equal((await call("Uo", "saveEvent", { title: "x", start_at: `${today()}T10:00`, link_url: "javascript:alert(1)" })).code, "INPUT");
+});
+
+test("簽到：限當天、不重複、可撤銷、補登限活動管理", async () => {
+  const { call, event, env, at, today } = await setup();
+  const eventId = await event(0);
+  const token = await checkinToken(env, eventId);
+  assert.equal((await call("Ua", "checkin", { token: `${eventId}.x` })).code, "QR");
+  assert.equal((await call("Ua", "checkin", { token: await checkinToken(env, await event(1)) })).code, "CLOSED");
+  const both = await Promise.all([call("Ua", "checkin", { token }), call("Ua", "checkin", { token })]);
+  assert.deepEqual(both.map(row => row.already).sort(), [false, true]);
+  const view = await call("Us", "display", { eventId });
+  assert.equal(view.attended, 1);
+  assert.ok(view.url.endsWith(token));
+  assert.ok((await call("Us", "undoCheckin", { eventId, memberId: "A" })).ok);
+  assert.equal((await call("Ua", "checkin", { token })).already, false);
+  at(`${today(1)}T13:00`);
+  assert.equal((await call("Us", "manualCheckin", { eventId, memberId: "B" })).code, "LOGIN"); // 登入 12 小時後失效
+});
+
+test("過去活動補登與報表", async () => {
+  const { call, event } = await setup();
+  const eventId = await event(-3);
+  assert.equal((await call("Us", "manualCheckin", { eventId, memberId: "B" })).code, "DENIED");
+  assert.ok((await call("Ue", "manualCheckin", { eventId, memberId: "B" })).ok);
+  await call("Ue", "rsvpFor", { eventId, memberId: "A", going: true });
+  const report = await call("Um", "report", {});
+  assert.deepEqual(Object.fromEntries(report.members.map(row => [row.member_id, row.marks[0].state])), { A: 1, B: 2, C: 0 });
+});
+
+test("邀請與申請綁定", async () => {
+  const { call } = await setup();
+  const make = async () => codeOf((await call("Um", "inviteMember", { memberId: "B" })).url);
+  const [old, code] = [await make(), await make()];
+  assert.equal((await call("Ub", "inviteAccept", { code: old })).code, "INVITE");
+  assert.equal((await call("Ua", "inviteAccept", { code })).code, "INPUT"); // 已綁其他會員，邀請碼仍可用
+  assert.ok((await call("Ub", "inviteAccept", { code })).ok);
+  assert.equal((await call("Ub", "home")).member.member_id, "B");
+  await call("Uo", "unbind", { memberId: "B" });
+  await call("Ub", "apply", { name: "B君", phone: "0912345678", lineName: "小B" });
+  assert.equal((await call("Ub", "home")).pending, true);
+  const [application] = (await call("Um", "adminData")).applications;
+  assert.equal((await call("Um", "resolveApplication", { applicationId: application.application_id, memberId: "A" })).code, "INPUT");
+  assert.ok((await call("Um", "resolveApplication", { applicationId: application.application_id, memberId: "B" })).ok);
+});
+
+test("名冊匯入：不刪人、不掉綁定；批次停用", async () => {
+  const { call, rows } = await setup();
+  const people = Array.from({ length: 200 }, (_, i) => ({ name: `人${i}`, phone: "912345678" }));
+  assert.match((await call("Um", "importRoster", { rows: [{ name: "A君", position: "會長", phone: "0922222222", birthday: "11.1" }, ...people] })).message, /新增 200 位，更新 1 位/);
+  assert.equal((await call("Um", "importRoster", { rows: [people[0], people[0]] })).code, "INPUT");
+  const [a] = await rows("SELECT * FROM people WHERE member_id = 'A'");
+  assert.deepEqual([a.phone, a.birthday, a.line_user_id, a.english, a.position], ["0922222222", "11/1", "Ua", "Ann", "會長"]);
+  assert.match((await call("Um", "setActive", { memberIds: ["A", "B"], active: false })).message, /2 位/);
+  assert.equal((await call("Ua", "home")).member, null);
+});
+
+test("會員首頁：人數、名單開關、壽星、上一場", async () => {
+  const { call, event, env, today: day } = await setup();
+  const month = Number(day().slice(5, 7));
+  await env.DB.batch([["A", `${month}/2`, 1], ["B", `${month}/9`, 0], ["C", `${month}/1`, 1]].map(row => env.DB.prepare("UPDATE members SET birthday = ?2, greet = ?3 WHERE member_id = ?1").bind(...row)));
+  const past = await event(-3);
+  await call("Ue", "manualCheckin", { eventId: past, memberId: "B" });
+  const eventId = await event(1);
+  await call("Ue", "rsvpFor", { eventId, memberId: "B", going: true });
+  await call("Ue", "rsvpFor", { eventId, memberId: "C", going: true });
+  const read = async () => { const home = await call("Ua", "home"); return [home.upcoming[0].crowd, home.community]; };
+  const [crowd, community] = await read();
+  assert.deepEqual(crowd, { going: 2, people: [] });
+  assert.deepEqual(community.birthdays, [{ name: "C君", day: 1 }, { name: "A君", day: 2 }]); // B 不公開生日
+  assert.equal(community.last.attended, 1);
+  assert.equal((await call("Ue", "saveSettings", { show_names: "on" })).code, "DENIED");
+  await call("Uo", "saveSettings", { show_names: "on" });
+  assert.deepEqual((await read())[0].people.map(row => [row.name, row.me]), [["B君", false], ["C君", false]]); // 只有會參加的人
+  await call("Ue", "rsvpFor", { eventId, memberId: "B", going: false });
+  assert.deepEqual((await read())[0], { going: 1, people: [{ name: "C君", me: false }] });
+});
+
+test("批次邀請：沿用有效連結、跳過已綁定與停用", async () => {
+  const { call } = await setup();
+  assert.equal((await call("Ue", "inviteBatch", { memberIds: ["B"] })).code, "DENIED");
+  const first = await call("Um", "inviteBatch", { memberIds: ["A", "B", "C", "沒有這位"] });
+  assert.deepEqual([first.fresh, first.invites.map(row => row.member_id)], [1, ["B"]]); // A、C 已綁定
+  const again = await call("Um", "inviteBatch", { memberIds: ["B"] });
+  assert.deepEqual([again.fresh, again.invites[0].url], [0, first.invites[0].url]);
+  assert.ok((await call("Ub", "inviteAccept", { code: codeOf(first.invites[0].url) })).ok);
+  assert.equal((await call("Um", "inviteBatch", { memberIds: ["B"] })).invites.length, 0);
+  await call("Uo", "unbind", { memberId: "B" });
+  await call("Um", "setActive", { memberIds: ["B"], active: false });
+  assert.equal((await call("Um", "inviteBatch", { memberIds: ["B"] })).fresh, 0);
+});
+
+test("攜伴姓名：有攜伴才保留", async () => {
+  const { call, event, rows } = await setup();
+  const eventId = await event(1);
+  await call("Ua", "rsvp", { eventId, going: true, adults: 1, guests: " 林小姐 " });
+  assert.equal((await call("Uo", "eventDetail", { eventId })).replies[0].guests, "林小姐");
+  await call("Ua", "rsvp", { eventId, going: true, guests: "林小姐" });
+  assert.equal((await rows("SELECT guests FROM registrations"))[0].guests, "");
+});
+
+test("年度職位：下年度先帶入本年度，7/1 才生效；歷年報表用當年職位", async () => {
+  const { call, env, at, event } = await setup();
+  const { termOf } = await import("../src/util.js");
+  const term = termOf();
+  const load = value => call("Um", "termRoles", { term: value });
+  assert.deepEqual([(await load(term)).blank, (await load(term)).roles], [false, { A: "秘書", B: "理事" }]);
+  assert.deepEqual([(await load(term + 1)).blank, (await load(term + 1)).roles], [true, { A: "秘書", B: "理事" }]);
+  assert.equal((await load(term + 2)).code, "INPUT");
+  assert.equal((await call("Um", "saveRoles", { term, roles: [{ memberId: "沒有", position: "會長" }] })).code, "INPUT");
+  assert.ok((await call("Um", "saveRoles", { term: term + 1, roles: [{ memberId: "A", position: "會長" }, { memberId: "B", position: "" }, { memberId: "C", position: "秘書" }] })).ok);
+  assert.equal((await call("Ua", "home")).member.honor, "A君秘書");
+  const eventId = await event(0);
+  await call("Ue", "manualCheckin", { eventId, memberId: "A" });
+  at(`${term + 1}-07-01T10:00`);
+  const { report } = await import("../src/admin.js");
+  const seen = async year => Object.fromEntries((await report(env, { term: year })).members.map(row => [row.member_id, row.position]));
+  assert.deepEqual(await seen(term), { A: "秘書", B: "理事", C: "會員" });
+  assert.deepEqual(await seen(term + 1), { A: "會長", B: "會員", C: "秘書" });
+});

@@ -1,0 +1,11 @@
+{
+  "name": "ilions-hub",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "node tools/pack.mjs", "watch_dir": "web" },
+  "d1_databases": [{ "binding": "DB", "database_name": "ilions-hub", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "workers_dev": true, "preview_urls": false,
+  "triggers": { "crons": ["0 2 * * *", "0 12 * * *"] },
+  "vars": { "SITE_URL": "https://ilions-hub.example.workers.dev", "LIFF_ID": "2010373009-REPLACE", "LINE_LOGIN_CHANNEL_ID": "2010373009", "LINE_BOT_CHANNEL_ID": "REPLACE" },
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "ilions-hub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js", "deploy": "wrangler deploy",
+    "test": "node --test \"tests/*.test.mjs\" && node build.js && node tests/ui.cjs && node tests/login.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "sql.js": "^1.17.0",
+    "wrangler": "^4.177.0"
+  }
+}
