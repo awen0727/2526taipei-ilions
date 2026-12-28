@@ -1,6 +1,6 @@
 # 群愛獅子會 iLions 活動系統（第三版）
 
-以 2526 會長聯誼會系統為底，改成單一分會使用。Cloudflare Workers（`src/`）＋ D1 資料庫（`migrations/`）＋ 靜態網頁（`web/`）。
+獨立系統：帳號、資料庫、LINE 頻道、密鑰都只給 iLions 使用，不與其他案子共用。Cloudflare Workers（`src/`）＋ D1 資料庫（`migrations/`）＋ 靜態網頁（`web/`）。
 
 - 測試：`npm ci` 後執行 `npm test`（真正的 D1 本機模擬器＋瀏覽器操作）
 - 示範版：`npm run build`，產生 `dist/demo.html`，資料全為虛構
