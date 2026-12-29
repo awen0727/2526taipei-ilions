@@ -203,7 +203,7 @@
       await App.go("home");
     }) },
     h("h1", {}, "第一次使用"), h("p", {}, "有收到邀請連結的獅友，請直接點開連結。沒有的話，請填寫資料，由管理者確認。"),
-    h("label", {}, "姓名", name), h("label", {}, "手機號碼", phone, h("span", { className: "hint" }, "只供管理者確認身分。")),
+    h("label", {}, "中文姓名", name), h("label", {}, "手機號碼", phone, h("span", { className: "hint" }, "只供管理者確認身分。")),
     h("button", { className: "wide" }, "送出申請")));
   }
 

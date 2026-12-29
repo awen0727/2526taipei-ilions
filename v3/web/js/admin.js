@@ -42,7 +42,7 @@
 
   function searchList(items, text, row, options, tools) {
     const list = h("ul", { className: "list" });
-    const input = h("input", { type: "search", placeholder: "搜尋姓名、英文名或職位", "aria-label": "搜尋姓名、英文名或職位" });
+    const input = h("input", { type: "search", placeholder: "搜尋姓名或英文名", "aria-label": "搜尋姓名或英文名" });
     const filter = options && h("select", { "aria-label": "篩選" }, options.map(([name], index) => h("option", { value: index }, name)));
     const draw = () => {
       const words = input.value.trim().toLowerCase().split(/\s+/);
@@ -383,12 +383,12 @@
       h("button", { className: "plain compact", onclick: bulk(true) }, "恢復會員"), h("button", { className: "warn compact", onclick: bulk(false) }, "設為離會"));
     const row = member => {
       const check = picking && h("input", { type: "checkbox", className: "pick", "aria-label": label(member), checked: picked.has(member.member_id), onchange: () => { if (check.checked) picked.add(member.member_id); else picked.delete(member.member_id); count(); } });
-      return h("li", {}, check, h("button", { className: "item", onclick: () => (picking ? check.click() : memberForm(member)) }, h("strong", {}, label(member)), h("div", { className: "small soft" }, member.position)),
+      return h("li", {}, check, h("button", { className: "item", onclick: () => (picking ? check.click() : memberForm(member)) }, h("strong", {}, label(member))),
         h("span", { className: !member.active ? "tag" : member.bound ? "tag blue" : "tag" }, !member.active ? "已離會" : member.bound ? "已綁定" : "未綁定"));
     };
     const count = () => { summary.textContent = `已勾選 ${picked.size} 位`; };
-    const list = searchList(data.members, member => `${label(member)} ${member.position}`, row,
-      [["全體會員", member => member.active], ["尚未綁定 LINE", member => member.active && !member.bound], ["沒有生日", member => member.active && !member.birthday], ["職員和理事", member => member.active && member.group !== "會員"], ["已離會", member => !member.active]], found => { visible = found; });
+    const list = searchList([...data.members].sort((a, b) => a.name.localeCompare(b.name, "zh-Hant")), label, row,
+      [["全體會員", member => member.active], ["尚未綁定 LINE", member => member.active && !member.bound], ["沒有生日", member => member.active && !member.birthday], ["已離會", member => !member.active]], found => { visible = found; });
     const redraw = () => { count(); list.querySelector("input[type=search]").dispatchEvent(new Event("input")); };
     if (typeof preset === "number") { list.querySelector("select[aria-label=篩選]").value = preset; redraw(); }
     frame("members",
@@ -410,14 +410,14 @@
         const { invites, fresh } = await api("inviteBatch", { memberIds: waiting.map(member => member.member_id) });
         const urls = Object.fromEntries(invites.map(row => [row.member_id, row]));
         const rows = waiting.filter(member => urls[member.member_id]);
-        holder.replaceChildren(h("div", { className: "row between" }, h("strong", { className: "num" }, `${rows.length} 位的連結已備妥`), h("button", { className: "plain compact", onclick: () => download([["姓名", "職位", "手機", "有效到", "邀請訊息"], ...rows.map(member => [member.name, member.position, member.phone, time.short(urls[member.member_id].until), `${inviteMessage(member)}\n${urls[member.member_id].url}`])], "邀請連結") }, "匯出清單")),
-          h("ul", { className: "list" }, rows.map(member => { const text = `${inviteMessage(member)}\n${urls[member.member_id].url}`; return h("li", {}, h("div", { className: "grow" }, h("strong", {}, label(member)), h("div", { className: "small soft" }, member.position)), h("button", { className: "quiet compact", onclick: () => App.copy(text) }, "複製"), h("button", { className: "plain compact", onclick: event => { App.shareLine(text); event.currentTarget.textContent = "再傳一次"; } }, "傳 LINE")); })));
+        holder.replaceChildren(h("div", { className: "row between" }, h("strong", { className: "num" }, `${rows.length} 位的連結已備妥`), h("button", { className: "plain compact", onclick: () => download([["姓名", "英文名", "手機", "有效到", "邀請訊息"], ...rows.map(member => [member.name, member.english, member.phone, time.short(urls[member.member_id].until), `${inviteMessage(member)}\n${urls[member.member_id].url}`])], "邀請連結") }, "匯出清單")),
+          h("ul", { className: "list" }, rows.map(member => { const text = `${inviteMessage(member)}\n${urls[member.member_id].url}`; return h("li", {}, h("div", { className: "grow" }, h("strong", {}, label(member))), h("button", { className: "quiet compact", onclick: () => App.copy(text) }, "複製"), h("button", { className: "plain compact", onclick: event => { App.shareLine(text); event.currentTarget.textContent = "再傳一次"; } }, "傳 LINE")); })));
         toast(fresh ? `新產生 ${fresh} 位的連結` : "沿用還有效的連結");
       }) }, "產生連結"), holder);
   }
 
   function exportMembers() {
-    download([["姓名", "英文名", "職位", "手機", "生日", "狀態", "LINE"], ...data.members.map(member => [member.name, member.english, member.position, member.phone, member.birthday, member.active ? "會員" : "已離會", member.bound ? "已綁定" : ""])], "會員名單");
+    download([["姓名", "英文名", "手機", "生日", "狀態", "LINE"], ...data.members.map(member => [member.name, member.english, member.phone, member.birthday, member.active ? "會員" : "已離會", member.bound ? "已綁定" : ""])], "會員名單");
   }
 
   const HEADERS = { name: ["姓名", "中文姓名", "中文名", "會員姓名", "會員"], english: ["英文名", "英文姓名", "英文", "獅名"], position: ["職位", "職務", "職稱", "年度職位"], phone: ["電話", "手機", "手機號碼", "聯絡電話"], birthday: ["生日", "出生日期", "生日月日"] };
@@ -557,7 +557,7 @@
     const items = [
       [check.token, "官方帳號權杖", "在 Cloudflare 新增 LINE_CHANNEL_ACCESS_TOKEN"], [check.secret, "Channel secret", "在 Cloudflare 新增 LINE_CHANNEL_SECRET"],
       [check.bot, check.bot ? `官方帳號：${check.bot}` : "官方帳號", "權杖無法使用，請到 LINE 重新發行"],
-      [check.right, "是指定的官方帳號", `這個權杖不屬於頻道 ${check.channel}，請重新複製`],
+      [check.right, "是指定的官方帳號", /^\d+$/.test(check.channel) ? `這個權杖不屬於頻道 ${check.channel}，請重新複製` : "設定檔還沒填官方帳號的 Channel ID；權杖不用重新複製"],
       [check.known, "認得您的 LINE", "請先把官方帳號加為好友。已經是好友的話，代表登入和機器人不在同一個 Provider，請先不要接上"],
       [check.mine, "訊息送到本系統", "按下方按鈕切換"]
     ];
