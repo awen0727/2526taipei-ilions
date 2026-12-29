@@ -14,17 +14,12 @@ function stamp(value) {
 
 function convert(payload) {
   const sheet = name => (Array.isArray(payload[name]) ? payload[name].slice(0, 5000) : []).map(row => new Proxy(row, { get: (target, key) => String(target[key] ?? "").trim() }));
-  // 第二版曾用「LINE 名稱相同」自動核准綁定，LINE 名稱任何人都能改，所以這種綁定不帶入
-  const guessed = new Set(sheet("BindingRequests").filter(row => row.status === "approved" && row.resolved_by === "line_name_auto_match").map(row => row.line_user_id));
-  const checked = new Set(sheet("BindingRequests").filter(row => row.status === "approved" && row.resolved_by === "admin").map(row => row.line_user_id));
-  const used = new Set();
   const problems = [];
-  let [kept, dropped] = [0, 0];
+  // 第二版的 LINE 頻道在另一個 Provider，同一個人的編號不同；帶入會變成「已綁定卻進不去」
+  let bound = 0;
   const members = sheet("Members").filter(row => row.member_id && (row.chinese_name || row.name)).map(row => {
-    const user = row.line_user_id;
-    const keep = /^U\w+$/.test(user) && (checked.has(user) || !guessed.has(user)) && !used.has(user);
-    if (user) { if (keep) { kept += 1; used.add(user); } else dropped += 1; }
-    return { member_id: text(row.member_id, 60), name: text(row.chinese_name || row.name, 40), english: text(row.english_name, 40), active: row.status === "inactive" ? 0 : 1, line_user_id: keep ? user : null, line_name: keep ? text(row.line_display_name, 80) : "" };
+    if (row.line_user_id) bound += 1;
+    return { member_id: text(row.member_id, 60), name: text(row.chinese_name || row.name, 40), english: text(row.english_name, 40), active: row.status === "inactive" ? 0 : 1 };
   });
   const people = new Set(members.map(row => row.member_id));
   const terms = Object.fromEntries(sheet("Terms").filter(row => day(row.start_date)).map(row => [row.term_id, termOf(day(row.start_date))]));
@@ -52,20 +47,20 @@ function convert(payload) {
   });
   const orphans = sheet("Attendance").length - arrivals.length;
   if (orphans) problems.push(`${orphans} 筆出席找不到對應的會員或活動，未搬入`);
-  if (dropped) problems.push(`${dropped} 位的 LINE 是靠名稱自動綁定的，未帶入，請改發邀請連結`);
+  if (bound) problems.push(`${bound} 位在第二版綁定過 LINE，無法沿用，搬完請用「邀請綁定」發連結`);
   problems.push("舊系統沒有手機和生日，可之後用「匯入名冊」補上");
   if (!members.length) fail("INPUT", "找不到會員資料，請確認是第二版簽到系統的試算表");
-  return { tables: { members, roles, events, registrations: [...replies.values()], attendance }, kept, problems };
+  return { tables: { members, roles, events, registrations: [...replies.values()], attendance }, problems };
 }
 
 const COLUMNS = {
-  members: ["member_id", "name", "english", "active", "line_user_id", "line_name"], roles: ["term", "member_id", "position"], events: ["event_id", "title", "start_at", "reg_deadline", "created_at"],
+  members: ["member_id", "name", "english", "active"], roles: ["term", "member_id", "position"], events: ["event_id", "title", "start_at", "reg_deadline", "created_at"],
   registrations: ["event_id", "member_id", "going", "adults", "guests", "updated_at"], attendance: ["event_id", "member_id", "checkin_at", "source"]
 };
 
 export async function importOld(env, payload, admin) {
-  const { tables, kept, problems } = convert(payload);
-  const summary = { ...Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.length])), kept, problems };
+  const { tables, problems } = convert(payload);
+  const summary = { ...Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.length])), problems };
   if (!payload.confirm) return summary;
   const steps = Object.entries(COLUMNS).map(([table, columns]) => stmt(env, `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${columns.map(column => `value ->> '${column}'`).join(", ")} FROM json_each(?) WHERE true ON CONFLICT DO NOTHING`, JSON.stringify(tables[table])));
   const results = await env.DB.batch([...steps, auditStmt(env, admin.name, "搬移舊系統資料", `會員 ${summary.members}、活動 ${summary.events}、出席 ${summary.attendance}`)]);

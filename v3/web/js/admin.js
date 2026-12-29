@@ -542,9 +542,9 @@
       result.replaceChildren(h("p", { className: "soft" }, "讀取中…"));
       try {
         const book = await window.readXlsx(file.files[0]);
-        const source = Object.fromEntries(["Members", "Terms", "MemberRoles", "BindingRequests", "Events", "EventRegistrations", "Attendance", "Guests"].map(name => [name, book[name] || []]));
+        const source = Object.fromEntries(["Members", "Terms", "MemberRoles", "Events", "EventRegistrations", "Attendance", "Guests"].map(name => [name, book[name] || []]));
         const preview = await api("importOld", source);
-        result.replaceChildren(h("div", { className: "panel figures" }, [["會員", preview.members], ["年度職位", preview.roles], ["活動", preview.events], ["報名", preview.registrations], ["出席", preview.attendance], ["保留綁定", preview.kept]].map(([name, count]) => h("div", { className: "num" }, name, h("b", {}, count)))),
+        result.replaceChildren(h("div", { className: "panel figures" }, [["會員", preview.members], ["年度職位", preview.roles], ["活動", preview.events], ["報名", preview.registrations], ["出席", preview.attendance]].map(([name, count]) => h("div", { className: "num" }, name, h("b", {}, count)))),
           h("ul", { className: "small" }, preview.problems.map(problem => h("li", {}, problem))),
           h("button", { onclick: run(async () => { const done = await api("importOld", { ...source, confirm: true }); close(); await reload(); await settingsPage(); toast(done.message); }) }, "確認搬入"));
       } catch (error) { result.replaceChildren(h("p", { className: "answer no" }, error.message)); }
