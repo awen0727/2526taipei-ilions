@@ -6,6 +6,7 @@
   "d1_databases": [{ "binding": "DB", "database_name": "ilions-hub", "database_id": "1b379d02-4675-4aad-bbe0-2880b68c815b", "migrations_dir": "migrations" }],
   "workers_dev": true, "preview_urls": false,
   "triggers": { "crons": ["0 2 * * *", "0 12 * * *"] },
+  "keep_vars": true,
   "vars": { "SITE_URL": "https://ilions-hub.awen0727.workers.dev", "LIFF_ID": "2008815660-K4Py5n4H", "LINE_LOGIN_CHANNEL_ID": "2008815660", "LINE_BOT_CHANNEL_ID": "REPLACE" },
   "observability": { "enabled": true }
 }
