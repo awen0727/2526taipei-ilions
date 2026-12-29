@@ -44,15 +44,12 @@ export async function create(SQL, schema) {
   const day = today();
   const md = `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
   const [family, given, english] = ["王李陳林張黃吳劉蔡楊許鄭", ["大明", "小華", "志強", "淑芬", "建國", "美玲", "文雄", "雅惠"], ["David", "Amy", "Jason", "Grace", "Kevin", "May", "Eric", "Joyce", "Peter", "Linda", "Tony", "Irene"]];
-  const positions = ["會長", "秘書", "財務", "會員", "總管", "會員", "第一副會長", "第二副會長", "第三副會長", "上屆會長", "聯絡", "理事", "理事", "理事", "會員委員會主席", "服務委員會主席"];
   const users = ["Uowner", "Uevents", "Umembers", "Uplain", "Uonsite"];
   const members = Array.from({ length: 28 }, (_, i) => ({
     member_id: `P${i + 1}`, name: family[i % 12] + given[(i * 5 + Math.floor(i / 12) * 3) % 8], english: i % 9 === 8 ? "" : english[(i * 7) % 12],
     phone: `09000000${String(i).padStart(2, "0")}`, birthday: i === 6 ? md : i === 20 ? "" : `${i % 12 + 1}/${i % 28 + 1}`, line_user_id: i < 22 ? users[i] || `Umember${i}` : null, line_name: i < 22 ? `示範 ${i + 1}` : ""
   }));
   insert("members", members);
-  const year = termOf();
-  positions.forEach((position, i) => { if (position !== "會員") insert("roles", [{ term: year, member_id: `P${i + 1}`, position }, { term: year - 1, member_id: `P${(i + 3) % 28 + 1}`, position }]); });
   const event = (id, title, at, more) => ({ event_id: id, title, start_at: at, location: "示範餐廳 3 樓宴會廳", address: "台北市信義區市府路 1 號", reg_deadline: shift(at, -90), ...more });
   const details = { fee: "會員免費，攜伴每位 1,000 元", dress: "獅子背心", parking: "地下停車場，可折抵 3 小時" };
   insert("events", [
@@ -67,7 +64,7 @@ export async function create(SQL, schema) {
   reply("EV3", some(5, 2)); seen("EV3", some(5, 2).filter(i => i % 7 !== 4), today(-14));
   reply("EVtoday", [1, 2, 3, 4, 6, 7, 8, 9, 12, 13, 15, 17, 20, 21, 24], [9, 17]); seen("EVtoday", [1, 6, 8, 12, 15], day);
   reply("EVnext", [1, 2, 4, 6, 7, 10, 11, 14, 19], [7]);
-  const term = termEnd(year);
+  const term = termEnd(termOf());
   insert("admins", [["Uowner", "示範總管理者", 1, ""], ["Uevents", "示範活動組", 0, "events"], ["Umembers", "示範會籍組", 0, "members"], ["Uonsite", "示範現場組", 0, "onsite"]]
     .map(([user, name, owner, perms]) => ({ admin_id: `AD${user}`, line_user_id: user, name, owner, perms, expires_on: owner ? "" : term })));
   insert("line_groups", [{ group_id: "G1", name: "群愛大家庭", status: "enabled" }]);

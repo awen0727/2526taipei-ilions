@@ -1,5 +1,5 @@
 /** 抽獎：由後端以密碼學亂數抽出，同一場每人最多中一次。scope 為活動代碼；空白＝不屬於任何活動。 */
-import { all, audit, auditStmt, byPosition, fail, first, fullName, now, stmt, text } from "./util.js";
+import { all, audit, auditStmt, byName, fail, first, fullName, now, stmt, text } from "./util.js";
 import { requireEvent } from "./core.js";
 
 const SOURCES = { all: "全部會員", attended: "已簽到", going: "已報名參加", custom: "自訂名單" };
@@ -20,18 +20,18 @@ const planOf = async (env, scope) => {
 };
 
 async function poolOf(env, scope, plan) {
-  if (plan.source === "custom") return plan.custom.map(name => ({ entry: `x:${name}`, position: "", name }));
-  const columns = "SELECT m.member_id entry, m.position, m.name, m.english FROM people m";
+  if (plan.source === "custom") return plan.custom.map(name => ({ entry: `x:${name}`, name }));
+  const columns = "SELECT m.member_id entry, m.name, m.english FROM members m";
   const rows = await (plan.source === "all" ? all(env, `${columns} WHERE m.active = 1`) : plan.source === "attended" ? all(env, `${columns} JOIN attendance a USING (member_id) WHERE a.event_id = ?`, scope)
     : all(env, `${columns} JOIN registrations r USING (member_id) WHERE r.event_id = ? AND r.going = 1 AND m.active = 1`, scope));
-  return rows.sort(byPosition).map(row => ({ entry: row.entry, position: row.position, name: fullName(row) }));
+  return rows.sort(byName).map(row => ({ entry: row.entry, name: fullName(row) }));
 }
 
 export async function drawState(env, payload) {
   const event = await scopeOf(env, payload);
   const scope = event.event_id;
   const plan = await planOf(env, scope);
-  const [pool, winners] = await Promise.all([poolOf(env, scope, plan), all(env, "SELECT id, entry, position, name, prize, absent, batch FROM draws WHERE scope = ? ORDER BY id", scope)]);
+  const [pool, winners] = await Promise.all([poolOf(env, scope, plan), all(env, "SELECT id, entry, name, prize, absent, batch FROM draws WHERE scope = ? ORDER BY id", scope)]);
   const taken = new Set(winners.map(row => row.entry));
   return { title: event.title, plan, sources: SOURCES, total: pool.length, pool: pool.filter(row => !taken.has(row.entry)), winners: winners.map(row => ({ ...row, absent: Boolean(row.absent) })) };
 }
@@ -58,7 +58,7 @@ export async function draw(env, payload, admin) {
   const event = await scopeOf(env, payload);
   const scope = event.event_id;
   const batch = text(payload.batch, 60, "抽獎代碼");
-  const before = await all(env, "SELECT entry, position, name FROM draws WHERE scope = ? AND batch = ? ORDER BY id", scope, batch);
+  const before = await all(env, "SELECT entry, name FROM draws WHERE scope = ? AND batch = ? ORDER BY id", scope, batch);
   if (before.length) return { won: before }; // 斷線重送時回傳同一次結果，不會多抽
   const { plan, pool, winners } = await drawState(env, payload);
   const prize = plan.prizes.find(item => item.name === payload.prize);
@@ -72,11 +72,11 @@ export async function draw(env, payload, admin) {
   try {
     await env.DB.batch([
       // 同時有兩人按下時，名額以資料庫為準
-      ...won.map(row => stmt(env, "INSERT INTO draws (scope, entry, position, name, prize, batch, at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE (SELECT COUNT(*) FROM draws WHERE scope = ?1 AND prize = ?5 AND absent = 0) < ?8", scope, row.entry, row.position, row.name, prize.name, batch, now(), prize.count)),
+      ...won.map(row => stmt(env, "INSERT INTO draws (scope, entry, name, prize, batch, at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (SELECT COUNT(*) FROM draws WHERE scope = ?1 AND prize = ?4 AND absent = 0) < ?7", scope, row.entry, row.name, prize.name, batch, now(), prize.count)),
       auditStmt(env, admin.name, "抽獎", `${event.title} ${prize.name}：${won.map(row => row.name).join("、")}`.slice(0, 500))
     ]);
   } catch (_error) { fail("BUSY", "有人同時在抽獎，請再按一次"); }
-  const saved = await all(env, "SELECT entry, position, name FROM draws WHERE scope = ? AND batch = ? ORDER BY id", scope, batch);
+  const saved = await all(env, "SELECT entry, name FROM draws WHERE scope = ? AND batch = ? ORDER BY id", scope, batch);
   if (!saved.length) fail("INPUT", `${prize.name}已經抽完`);
   return { won: saved };
 }

@@ -1,5 +1,5 @@
 /** 從第二版（Google 試算表）搬資料。可重複執行：已存在的資料不會被覆蓋。 */
-import { all, auditStmt, fail, shift, stmt, termOf, text } from "./util.js";
+import { all, auditStmt, fail, shift, stmt, text } from "./util.js";
 
 /** Excel 會把日期存成序號（1899-12-30 起算的天數）。 */
 const serial = value => (/^\d{4,6}(\.\d+)?$|^0?\.\d+$/.test(value) ? new Date(Date.UTC(1899, 11, 30) + Math.round(Number(value) * 86400) * 1000).toISOString() : "");
@@ -22,8 +22,6 @@ function convert(payload) {
     return { member_id: text(row.member_id, 60), name: text(row.chinese_name || row.name, 40), english: text(row.english_name, 40), active: row.status === "inactive" ? 0 : 1 };
   });
   const people = new Set(members.map(row => row.member_id));
-  const terms = Object.fromEntries(sheet("Terms").filter(row => day(row.start_date)).map(row => [row.term_id, termOf(day(row.start_date))]));
-  const roles = sheet("MemberRoles").filter(row => people.has(row.member_id) && terms[row.term_id] && row.position && row.position !== "會員").map(row => ({ term: terms[row.term_id], member_id: row.member_id, position: text(row.position, 50) }));
   const events = sheet("Events").filter(row => row.event_id).flatMap(row => {
     if (!day(row.event_date)) { problems.push(`活動「${row.name}」日期看不懂，未搬入`); return []; }
     const start = `${day(row.event_date)}T18:00`;
@@ -50,11 +48,11 @@ function convert(payload) {
   if (bound) problems.push(`${bound} 位在第二版綁定過 LINE，無法沿用，搬完請用「邀請綁定」發連結`);
   problems.push("舊系統沒有手機和生日，可之後用「匯入名冊」補上");
   if (!members.length) fail("INPUT", "找不到會員資料，請確認是第二版簽到系統的試算表");
-  return { tables: { members, roles, events, registrations: [...replies.values()], attendance }, problems };
+  return { tables: { members, events, registrations: [...replies.values()], attendance }, problems };
 }
 
 const COLUMNS = {
-  members: ["member_id", "name", "english", "active"], roles: ["term", "member_id", "position"], events: ["event_id", "title", "start_at", "reg_deadline", "created_at"],
+  members: ["member_id", "name", "english", "active"], events: ["event_id", "title", "start_at", "reg_deadline", "created_at"],
   registrations: ["event_id", "member_id", "going", "adults", "guests", "updated_at"], attendance: ["event_id", "member_id", "checkin_at", "source"]
 };
 

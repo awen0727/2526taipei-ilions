@@ -102,6 +102,6 @@ export async function checkin(env, payload, userId) {
   if (!checkinOpen(event)) fail("CLOSED", event.start_at.slice(0, 10) !== today() ? "活動當天才能簽到" : "這場活動目前沒有開放簽到");
   const result = await recordAttendance(env, event, member, "QR", "");
   const { n: order } = await first(env, "SELECT COUNT(*) n FROM attendance WHERE event_id = ? AND checkin_at <= ?", event.event_id, result.checkin_at);
-  return { ...result, order, party: await replyOf(env, event.event_id, member.member_id), title: event.title, position: member.position, name: fullName(member) };
+  return { ...result, order, party: await replyOf(env, event.event_id, member.member_id), title: event.title, name: fullName(member) };
 }
 

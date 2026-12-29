@@ -33,7 +33,7 @@ test("管理者指令依權限回覆", async () => {
   const eventId = await event(0);
   await call("Ua", "rsvp", { eventId, going: true, adults: 2 });
   assert.match((await say("Ue", "訂餐人數")).text, /共 3 位/);
-  assert.match((await say("Ue", "未回覆")).text, /尚未回覆 2 位.*B君（理事）/s);
+  assert.match((await say("Ue", "未回覆")).text, /尚未回覆 2 位.*B君/s);
   assert.match((await say("Us", "今日簽到")).text, /已簽到 0 位/);
   assert.doesNotMatch((await say("Ua", "未回覆")).text, /B君/);
   await call("Ub", "apply", { name: "B君", phone: "0912345678" });
@@ -66,7 +66,7 @@ test("群組：啟用後才回應，祝福與提醒每天一次", async () => {
   assert.match(notice.text, /壽星獅友.*各位獅友，明天見/s);
   assert.doesNotMatch(notice.text, /低調/);
   assert.equal((await say("Ua", "早", "G")).sent.length, 0);
-  assert.match((await say("Ua", "＠報名狀況", "G")).text, /會員：報名 0 位，未回覆 2 位/);
+  assert.match((await say("Ua", "＠報名狀況", "G")).text, /0 位會員報名.*還有 3 位未回覆/s);
   assert.match((await say("Ua", "＠本月壽星", "G")).text, /壽星/);
   assert.equal((await say("Ua", "活動幾點", "G")).sent.length, 0);
   assert.match((await hook([{ type: "memberJoined", replyToken: "r", source: { type: "group", groupId: "G" } }])).text, /歡迎新夥伴/);

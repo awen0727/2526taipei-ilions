@@ -1,5 +1,5 @@
 /** LINE 對話。一對一與群組都用「回覆」，不占訊息額度。 */
-import { all, audit, byPosition, fail, first, fullName, GROUPS, groupOf, honor, now, run, setting, taipei, text, today } from "./util.js";
+import { all, audit, byName, fail, first, fullName, honor, now, run, setting, taipei, text, today } from "./util.js";
 import { adminOf, can, liffUrl, memberOf } from "./auth.js";
 import { exactMatch, memberReply, partyText, regOpen, replyOf, requireEvent, resolveApplication, totals, upcoming } from "./core.js";
 import { birthdayCard, bubble, button, eventCard, heading, line, link, mapUrl, post, say, timeText, title } from "./flex.js";
@@ -176,7 +176,7 @@ const ADMIN = {
     const [event] = await upcoming(env, 1);
     if (!event) return say(NONE);
     const rows = await silentOf(env, event);
-    return say(text(`${event.title}\n尚未回覆 ${rows.length} 位${rows.length ? `\n\n${rows.slice(0, 200).map(row => `${fullName(row)}${row.position === "會員" ? "" : `（${row.position}）`}`).join("\n")}` : ""}`, 5000));
+    return say(text(`${event.title}\n尚未回覆 ${rows.length} 位${rows.length ? `\n\n${rows.slice(0, 200).map(row => fullName(row)).join("\n")}` : ""}`, 5000));
   },
   async 待審核({ env, admin }) {
     if (!can(admin, "members")) return say("待審核需要會籍管理權限。");
@@ -189,8 +189,8 @@ const ADMIN = {
     }));
   }
 };
-const silentOf = async (env, event) => (await all(env, `SELECT m.position, m.name, m.english FROM people m WHERE m.active = 1
-  AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.member_id = m.member_id AND r.event_id = ?1)`, event.event_id)).sort(byPosition);
+const silentOf = async (env, event) => (await all(env, `SELECT m.name, m.english FROM members m WHERE m.active = 1
+  AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.member_id = m.member_id AND r.event_id = ?1)`, event.event_id)).sort(byName);
 
 async function adminPostback({ env, admin }, action, target, value) {
   if (action === "approve") {
@@ -246,10 +246,8 @@ const GROUP = {
   async 報名狀況(env) {
     const [event] = await upcoming(env, 1);
     if (!event) return say(NONE);
-    const rows = await all(env, "SELECT m.position, r.going FROM people m LEFT JOIN registrations r ON r.member_id = m.member_id AND r.event_id = ? WHERE m.active = 1", event.event_id);
-    const groups = GROUPS.map(name => [name, rows.filter(row => groupOf(row.position) === name)]).filter(([, own]) => own.length);
-    const sum = await totals(env, event.event_id);
-    return say(`${event.title}\n${sum.members} 位會員報名，連同親友共 ${sum.total} 位\n\n${groups.map(([name, own]) => `${name}：報名 ${own.filter(row => row.going).length} 位，未回覆 ${own.filter(row => row.going == null).length} 位`).join("\n")}\n\n還沒回覆的獅友請點：\n${liffUrl(env)}`);
+    const [sum, silent] = await Promise.all([totals(env, event.event_id), silentOf(env, event)]);
+    return say(`${event.title}\n${sum.members} 位會員報名，連同親友共 ${sum.total} 位\n還有 ${silent.length} 位未回覆\n\n還沒回覆的獅友請點：\n${liffUrl(env)}`);
   },
   async 本月預告(env) { return await monthCard(env) || say("本月沒有活動，也沒有壽星資料。"); },
   async 本月壽星(env) {

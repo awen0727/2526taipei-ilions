@@ -1,4 +1,4 @@
-import { all, audit, auditStmt, birthday, byPosition, dateOnly, fail, first, fullName, groupOf, id, localTime, now, phone, run, shift, stmt, taipei, termEnd, termOf, text, today, GROUPS } from "./util.js";
+import { all, audit, auditStmt, birthday, byName, dateOnly, fail, first, fullName, id, localTime, now, phone, run, shift, stmt, taipei, termEnd, termOf, text, today } from "./util.js";
 import { PERMS, can, checkinToken, liffUrl } from "./auth.js";
 import { eventView, memberView, party, partyText, recordAttendance, requireEvent, requireMemberRow, resolveApplication, saveReply, totals } from "./core.js";
 import { quota, syncMenus } from "./line.js";
@@ -10,14 +10,14 @@ export async function adminData(env, _payload, admin) {
   const [events, sums, counts, members] = await Promise.all([
     all(env, "SELECT * FROM events ORDER BY start_at"), totals(env),
     all(env, "SELECT event_id, COUNT(*) n FROM attendance GROUP BY event_id"),
-    all(env, "SELECT * FROM people")
+    all(env, "SELECT * FROM members")
   ]);
   const attended = Object.fromEntries(counts.map(row => [row.event_id, row.n]));
   const data = {
     admin: { name: admin.name, owner: Boolean(admin.owner), perms: admin.owner ? Object.keys(PERMS) : admin.perms.split(",").filter(Boolean), expires_on: admin.expires_on, notify: admin.notify },
-    appUrl: liffUrl(env), permNames: PERMS, groups: GROUPS, term: termOf(),
+    appUrl: liffUrl(env), permNames: PERMS, term: termOf(),
     events: events.map(event => ({ ...eventView(event), totals: sums[event.event_id], attended: attended[event.event_id] || 0 })),
-    members: members.sort(byPosition).map(row => ({ ...memberView(row), active: Boolean(row.active), bound: Boolean(row.line_user_id), ...(full ? { phone: row.phone, birthday: row.birthday, greet: Boolean(row.greet), line_name: row.line_name } : {}) })),
+    members: members.sort(byName).map(row => ({ ...memberView(row), active: Boolean(row.active), bound: Boolean(row.line_user_id), ...(full ? { phone: row.phone, birthday: row.birthday, greet: Boolean(row.greet), line_name: row.line_name } : {}) })),
     applications: full ? await all(env, "SELECT application_id, line_name, name, phone, created_at FROM applications WHERE status = 'pending' ORDER BY created_at") : [],
     lineGroups: can(admin, "events") ? await all(env, "SELECT group_id, name, status FROM line_groups ORDER BY name") : []
   };
@@ -47,13 +47,12 @@ export async function display(env, payload) {
   const event = await requireEvent(env, payload.eventId);
   const [sum, rows, latest, token] = await Promise.all([
     totals(env, event.event_id),
-    all(env, `SELECT m.position, COALESCE(r.going, 0) going, a.member_id IS NOT NULL attended FROM people m
-      LEFT JOIN registrations r ON r.member_id = m.member_id AND r.event_id = ?1 LEFT JOIN attendance a ON a.member_id = m.member_id AND a.event_id = ?1 WHERE m.active = 1 OR a.member_id IS NOT NULL`, event.event_id),
-    all(env, "SELECT m.position, m.name, m.english, a.checkin_at at FROM attendance a JOIN people m USING (member_id) WHERE a.event_id = ? ORDER BY a.checkin_at DESC LIMIT 6", event.event_id),
+    all(env, `SELECT a.member_id IS NOT NULL attended FROM members m
+      LEFT JOIN attendance a ON a.member_id = m.member_id AND a.event_id = ?1 WHERE m.active = 1 OR a.member_id IS NOT NULL`, event.event_id),
+    all(env, "SELECT m.name, m.english, a.checkin_at at FROM attendance a JOIN members m USING (member_id) WHERE a.event_id = ? ORDER BY a.checkin_at DESC LIMIT 6", event.event_id),
     checkinToken(env, event.event_id)
   ]);
-  const groups = GROUPS.map(name => { const own = rows.filter(row => groupOf(row.position) === name); return { name, going: own.filter(row => row.going).length, attended: own.filter(row => row.attended).length }; });
-  return { event: eventView(event), url: liffUrl(env, `?c=${token}`), attended: rows.filter(row => row.attended).length, totals: sum, groups, latest };
+  return { event: eventView(event), url: liffUrl(env, `?c=${token}`), attended: rows.filter(row => row.attended).length, totals: sum, latest };
 }
 
 async function target(env, payload) {
@@ -136,14 +135,12 @@ export async function saveMember(env, payload, admin) {
     name: text(payload.name, 30, "姓名"), english: text(payload.english, 30),
     phone: phone(payload.phone), birthday: payload.birthday ? birthday(payload.birthday) || fail("INPUT", "生日格式不正確，例如 7/27") : "", greet: payload.greet === false ? 0 : 1, active: payload.active === false ? 0 : 1, updated_at: now()
   };
-  const position = text(payload.position, 20) || "會員";
   const memberId = payload.memberId || id("P");
   const keys = Object.keys(values);
   if (payload.memberId) {
     await requireMemberRow(env, payload.memberId);
     await run(env, `UPDATE members SET ${keys.map(key => `${key} = ?`).join(", ")} WHERE member_id = ?`, ...Object.values(values), payload.memberId);
   } else await run(env, `INSERT INTO members (${keys.join(", ")}, member_id) VALUES (${keys.map(() => "?").join(", ")}, ?)`, ...Object.values(values), memberId);
-  await env.DB.batch(roleStmts(env, termOf(), [{ member_id: memberId, position }]));
   await audit(env, admin.name, payload.memberId ? "修改會員" : "新增會員", fullName(values));
   return { message: "會員資料已儲存" };
 }
@@ -247,14 +244,14 @@ export async function resolve(env, payload, admin) {
   return { message: payload.memberId ? "已核准綁定" : "已拒絕申請" };
 }
 
-/** 單一獅子會年度的出席；職位以該年度為準。marks：2 已出席、1 報名未到、0 未出席。 */
+/** 單一獅子會年度的出席。marks：2 已出席、1 報名未到、0 未出席。 */
 export async function report(env, payload) {
   const term = payload.term ? Number(payload.term) : termOf();
   if (!Number.isInteger(term) || term < 2000 || term > 2100) fail("INPUT", "年度不正確");
   const [events, terms, members, arrivals, going] = await Promise.all([
     all(env, "SELECT event_id, title, start_at FROM events WHERE status = 'active' AND start_at < ?1 AND substr(start_at, 1, 10) BETWEEN ?2 AND ?3 ORDER BY start_at", today(), `${term}-07-01`, termEnd(term)),
     all(env, "SELECT DISTINCT substr(start_at, 1, 7) month FROM events WHERE status = 'active' AND start_at < ?", today()),
-    all(env, "SELECT m.*, COALESCE(r.position, '會員') position FROM members m LEFT JOIN roles r ON r.member_id = m.member_id AND r.term = ?", term),
+    all(env, "SELECT * FROM members"),
     all(env, "SELECT event_id, member_id, checkin_at, source FROM attendance"), all(env, "SELECT event_id, member_id FROM registrations WHERE going = 1")
   ]);
   const key = (event, member) => `${event.event_id}|${member.member_id}`;
@@ -262,63 +259,35 @@ export async function report(env, payload) {
   const booked = new Set(going.map(row => key(row, row)));
   const mark = found => { const hit = seen.get(found); return hit ? { state: 2, at: hit.checkin_at, source: hit.source } : { state: booked.has(found) ? 1 : 0 }; };
   // 已離會但當年度有出席的人仍要列出，歷年數字才不會變動
-  const people = members.filter(row => row.active || events.some(event => seen.has(key(event, row)))).sort(byPosition);
+  const people = members.filter(row => row.active || events.some(event => seen.has(key(event, row)))).sort(byName);
   return { term, terms: [...new Set([termOf(), ...terms.map(row => termOf(`${row.month}-01`))])].sort((a, b) => b - a), events, members: people.map(row => ({ ...memberView(row), marks: events.map(event => mark(key(event, row))) })) };
 }
 
-/* ---------- 年度職位 ---------- */
-/** 沒有職務的會員不留紀錄。整批用一次查詢寫入，不受免費方案查詢次數限制。 */
-const roleStmts = (env, term, rows) => [
-  stmt(env, "DELETE FROM roles WHERE term = ?1 AND member_id IN (SELECT value ->> 'member_id' FROM json_each(?2))", term, JSON.stringify(rows)),
-  stmt(env, "INSERT INTO roles (term, member_id, position) SELECT ?1, value ->> 'member_id', value ->> 'position' FROM json_each(?2) WHERE value ->> 'position' <> '會員'", term, JSON.stringify(rows))
-];
-const termInput = value => { const term = Number(value); return [termOf() - 1, termOf(), termOf() + 1].includes(term) ? term : fail("INPUT", "只能編排上年度、本年度和下年度"); };
-
-export async function termRoles(env, payload) {
-  const term = termInput(payload.term);
-  const load = async year => Object.fromEntries((await all(env, "SELECT member_id, position FROM roles WHERE term = ?", year)).map(row => [row.member_id, row.position]));
-  const roles = await load(term);
-  const blank = !Object.keys(roles).length;
-  return { term, blank, roles: blank ? await load(term - 1) : roles }; // 還沒編排過就先帶入前一年度
-}
-
-export async function saveRoles(env, payload, admin) {
-  const term = termInput(payload.term);
-  const known = new Set((await all(env, "SELECT member_id FROM members")).map(row => row.member_id));
-  const rows = (Array.isArray(payload.roles) ? payload.roles : []).slice(0, 1000).map(row => ({ member_id: String(row.memberId), position: text(row.position, 20) || "會員" }));
-  if (!rows.length || rows.some(row => !known.has(row.member_id))) fail("INPUT", "找不到會員，請重新整理後再試");
-  await env.DB.batch([...roleStmts(env, term, rows), auditStmt(env, admin.name, "編排年度職位", `${term}-${term + 1} 年度，${rows.filter(row => row.position !== "會員").length} 位有職務`)]);
-  return { message: `${term}-${term + 1} 年度職位已儲存` };
-}
-
 const nameKey = value => String(value || "").replace(/\s+/g, "").toLowerCase();
-/** 名冊匯入：依姓名更新或新增，不會刪除任何人；職位寫入本年度。 */
+/** 名冊匯入：依姓名更新或新增，不會刪除任何人。 */
 export async function importRoster(env, payload, admin) {
   const source = Array.isArray(payload.rows) ? payload.rows : [];
   if (!source.length || source.length > 500) fail("INPUT", "請提供 1 到 500 筆名冊");
   const current = new Map();
-  for (const row of await all(env, "SELECT * FROM people")) current.set(nameKey(row.name), current.has(nameKey(row.name)) ? "twice" : row);
-  const [rows, roles, seen] = [[], [], new Set()];
+  for (const row of await all(env, "SELECT * FROM members")) current.set(nameKey(row.name), current.has(nameKey(row.name)) ? "twice" : row);
+  const [rows, seen] = [[], new Set()];
   let [added, updated] = [0, 0];
   for (const row of source) {
     const person = { name: text(row.name, 30, "姓名"), english: text(row.english, 30), phone: phone(row.phone), birthday: birthday(row.birthday) };
-    const position = text(row.position, 20);
     const key = nameKey(person.name);
     if (seen.has(key)) fail("INPUT", `名冊裡有兩位「${person.name}」，請分開處理`);
     seen.add(key);
     const old = current.get(key);
     if (old === "twice") fail("INPUT", `系統裡有兩位「${person.name}」，請到會員頁個別修改`);
     const changes = Object.fromEntries(Object.entries(person).filter(([field, value]) => value && field !== "name" && value !== old?.[field]));
-    const moved = position && position !== (old?.position || "會員");
-    if (old && !Object.keys(changes).length && !moved) continue;
+    if (old && !Object.keys(changes).length) continue;
     const memberId = old?.member_id || id("P");
     rows.push({ ...person, ...old, ...changes, member_id: memberId });
-    if (moved) roles.push({ member_id: memberId, position });
     if (old) updated += 1; else added += 1;
   }
   const fields = ["name", "english", "phone", "birthday"];
   await env.DB.batch([stmt(env, `INSERT INTO members (member_id, ${fields.join(", ")}, updated_at) SELECT value ->> 'member_id', ${fields.map(field => `value ->> '${field}'`).join(", ")}, ?2 FROM json_each(?1) WHERE true
-    ON CONFLICT (member_id) DO UPDATE SET ${fields.map(field => `${field} = excluded.${field}`).join(", ")}, updated_at = excluded.updated_at`, JSON.stringify(rows), now()), ...roleStmts(env, termOf(), roles), auditStmt(env, admin.name, "匯入名冊", `新增 ${added}、更新 ${updated}`)]);
+    ON CONFLICT (member_id) DO UPDATE SET ${fields.map(field => `${field} = excluded.${field}`).join(", ")}, updated_at = excluded.updated_at`, JSON.stringify(rows), now()), auditStmt(env, admin.name, "匯入名冊", `新增 ${added}、更新 ${updated}`)]);
   return { message: `名冊匯入完成：新增 ${added} 位，更新 ${updated} 位` };
 }
 

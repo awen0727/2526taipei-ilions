@@ -10,7 +10,7 @@
     let batchSize = 0; // 0＝一次抽完
     let busy = false;
     const left = prize => prize.count - state.winners.filter(row => row.prize === prize.name && !row.absent).length;
-    const plate = (row, extra) => h("div", { className: `name ${extra || ""}` }, h("strong", {}, row.name), row.position && h("small", {}, row.position));
+    const plate = (row, extra) => h("div", { className: `name ${extra || ""}` }, h("strong", {}, row.name));
     const refresh = async () => { state = await api("drawState", { eventId }); };
 
     function render(won) {

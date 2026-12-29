@@ -68,20 +68,12 @@ export const auditStmt = (env, actor, action, detail = "") => stmt(env, "INSERT 
 export const audit = (env, actor, action, detail) => auditStmt(env, actor, action, detail).run();
 export const setting = async (env, key) => (await first(env, "SELECT value FROM settings WHERE key = ?", key))?.value || "";
 
-/* ---------- 獅子會年度與職位 ---------- */
+/* ---------- 獅子會年度與姓名 ---------- */
 /** 年度從 7 月 1 日到隔年 6 月 30 日，以起始西元年代表。 */
 export const termOf = (day = today()) => Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < 7 ? 1 : 0);
 export const termEnd = term => `${term + 1}-06-30`;
 
-const ORDER = ["會長", "上屆會長", "第一副會長", "第二副會長", "第三副會長", "副會長", "秘書", "財務", "總管", "聯絡", "糾察"];
-export const GROUPS = ["職員團隊", "理事與委員", "會員"];
-/** 名單分組：職稱含理事、委員等字的歸一組，沒有職務的是會員，其餘都是職員。 */
-export function groupOf(position) {
-  if (/理事|監事|委員|主席|顧問|^前/.test(position)) return GROUPS[1];
-  return !position || /^(會員|獅友)$/.test(position) ? GROUPS[2] : GROUPS[0];
-}
-const rank = position => { const at = ORDER.indexOf(position); return GROUPS.indexOf(groupOf(position)) * 100 + (at < 0 ? 50 : at); };
-export const byPosition = (a, b) => rank(a.position) - rank(b.position) || a.position.localeCompare(b.position, "zh-Hant") || a.name.localeCompare(b.name, "zh-Hant");
-/** 顯示用姓名「王大明 David」；稱呼「王大明秘書」，沒有職務的稱獅友。 */
+export const byName = (a, b) => a.name.localeCompare(b.name, "zh-Hant");
+/** 顯示用姓名「王大明 David」；稱呼一律「王大明獅友」。 */
 export const fullName = row => [row.name, row.english].filter(Boolean).join(" ");
-export const honor = row => row.name + (/^(會員|)$/.test(row.position || "") ? "獅友" : row.position);
+export const honor = row => `${row.name}獅友`;

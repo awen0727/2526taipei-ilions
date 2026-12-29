@@ -20,7 +20,7 @@ test("權限矩陣", async () => {
   const eventId = await event(0);
   const allow = {
     rsvpFor: ["Ue", "Us"], manualCheckin: ["Ue", "Us"], undoCheckin: ["Ue", "Us"], display: ["Ue", "Us"], drawState: ["Ue", "Us"], drawSave: ["Ue", "Us"], draw: ["Ue", "Us"], drawAbsent: ["Ue", "Us"], drawReset: ["Ue", "Us"], saveEvent: ["Ue"], setEvent: ["Ue"], deleteEvent: ["Ue"], pushEvent: ["Ue"], pushPreview: ["Ue"], report: ["Ue", "Um"],
-    saveMember: ["Um"], termRoles: ["Um"], saveRoles: ["Um"], setActive: ["Um"], unbind: ["Um"], inviteMember: ["Um"], inviteBatch: ["Um"], lineCheck: [], connectBot: [], resolveApplication: ["Um"], importRoster: ["Um"], inviteAdmin: [], saveAdmin: [], removeAdmin: [], setGroup: [], saveSettings: [], auditLog: [], lineStatus: ["Ue"], installMenus: [], importOld: []
+    saveMember: ["Um"], setActive: ["Um"], unbind: ["Um"], inviteMember: ["Um"], inviteBatch: ["Um"], lineCheck: [], connectBot: [], resolveApplication: ["Um"], importRoster: ["Um"], inviteAdmin: [], saveAdmin: [], removeAdmin: [], setGroup: [], saveSettings: [], auditLog: [], lineStatus: ["Ue"], installMenus: [], importOld: []
   };
   for (const [action, users] of Object.entries(allow)) {
     for (const user of ["Ue", "Um", "Us"]) assert.equal((await call(user, action, { eventId: action === "deleteEvent" ? "none" : eventId })).code === "DENIED", !users.includes(user), `${user} ${action}`);
@@ -34,7 +34,7 @@ test("個資只給會籍管理", async () => {
   const eventId = await event(1);
   for (const user of ["Ue", "Us"]) { const text = JSON.stringify(await call(user, "adminData")); assert.ok(!text.includes("0912345678") && !text.includes('"birthday"'), user); }
   assert.ok(JSON.stringify(await call("Um", "adminData")).includes("0912345678"));
-  assert.deepEqual((await call("Ue", "adminData")).members.map(row => [row.member_id, row.position, row.group]), [["A", "秘書", "職員團隊"], ["B", "理事", "理事與委員"], ["C", "會員", "會員"]]);
+  assert.deepEqual((await call("Ue", "adminData")).members.map(row => row.member_id), ["A", "B", "C"]);
   assert.ok((await call("Ue", "rsvpFor", { eventId, memberId: "A", going: true, adults: 1, guests: "林小姐" })).ok);
   await call("Us", "rsvpFor", { eventId, memberId: "C", going: true });
   assert.equal((await call("Ue", "eventDetail", { eventId })).totals.total, 3);
@@ -136,10 +136,10 @@ test("邀請與申請綁定", async () => {
 test("名冊匯入：不刪人、不掉綁定；批次停用", async () => {
   const { call, rows } = await setup();
   const people = Array.from({ length: 200 }, (_, i) => ({ name: `人${i}`, phone: "912345678" }));
-  assert.match((await call("Um", "importRoster", { rows: [{ name: "A君", position: "會長", phone: "0922222222", birthday: "11.1" }, ...people] })).message, /新增 200 位，更新 1 位/);
+  assert.match((await call("Um", "importRoster", { rows: [{ name: "A君", phone: "0922222222", birthday: "11.1" }, ...people] })).message, /新增 200 位，更新 1 位/);
   assert.equal((await call("Um", "importRoster", { rows: [people[0], people[0]] })).code, "INPUT");
-  const [a] = await rows("SELECT * FROM people WHERE member_id = 'A'");
-  assert.deepEqual([a.phone, a.birthday, a.line_user_id, a.english, a.position], ["0922222222", "11/1", "Ua", "Ann", "會長"]);
+  const [a] = await rows("SELECT * FROM members WHERE member_id = 'A'");
+  assert.deepEqual([a.phone, a.birthday, a.line_user_id, a.english], ["0922222222", "11/1", "Ua", "Ann"]);
   assert.match((await call("Um", "setActive", { memberIds: ["A", "B"], active: false })).message, /2 位/);
   assert.equal((await call("Ua", "home")).member, null);
 });
@@ -188,22 +188,16 @@ test("攜伴姓名：有攜伴才保留", async () => {
   assert.equal((await rows("SELECT guests FROM registrations"))[0].guests, "");
 });
 
-test("年度職位：下年度先帶入本年度，7/1 才生效；歷年報表用當年職位", async () => {
+test("出席報表依年度切開；稱呼一律獅友", async () => {
   const { call, env, at, event } = await setup();
   const { termOf } = await import("../src/util.js");
+  const { report } = await import("../src/admin.js");
   const term = termOf();
-  const load = value => call("Um", "termRoles", { term: value });
-  assert.deepEqual([(await load(term)).blank, (await load(term)).roles], [false, { A: "秘書", B: "理事" }]);
-  assert.deepEqual([(await load(term + 1)).blank, (await load(term + 1)).roles], [true, { A: "秘書", B: "理事" }]);
-  assert.equal((await load(term + 2)).code, "INPUT");
-  assert.equal((await call("Um", "saveRoles", { term, roles: [{ memberId: "沒有", position: "會長" }] })).code, "INPUT");
-  assert.ok((await call("Um", "saveRoles", { term: term + 1, roles: [{ memberId: "A", position: "會長" }, { memberId: "B", position: "" }, { memberId: "C", position: "秘書" }] })).ok);
-  assert.equal((await call("Ua", "home")).member.honor, "A君秘書");
+  assert.equal((await call("Ua", "home")).member.honor, "A君獅友");
   const eventId = await event(0);
   await call("Ue", "manualCheckin", { eventId, memberId: "A" });
   at(`${term + 1}-07-01T10:00`);
-  const { report } = await import("../src/admin.js");
-  const seen = async year => Object.fromEntries((await report(env, { term: year })).members.map(row => [row.member_id, row.position]));
-  assert.deepEqual(await seen(term), { A: "秘書", B: "理事", C: "會員" });
-  assert.deepEqual(await seen(term + 1), { A: "會長", B: "會員", C: "秘書" });
+  const old = await report(env, { term });
+  assert.deepEqual(old.members.map(row => [row.member_id, row.marks[0].state]), [["A", 2], ["B", 0], ["C", 0]]);
+  assert.equal((await report(env, { term: term + 1 })).events.length, 0);
 });

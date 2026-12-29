@@ -7,7 +7,7 @@
   const APP_URL = () => data.appUrl;
 
   async function reload() {
-    data = await api("adminData"); // 會員已依職位排好
+    data = await api("adminData"); // 會員已依姓名排好
   }
 
   /** 送出後重新整理目前頁面，再顯示結果。 */
@@ -125,18 +125,17 @@
   function wall(event, people, { totals }, back) {
     const chips = people.map(person => { const chip = h("button", { className: `chip ${stateOf(person)}`, title: `${label(person)}・${STATES[stateOf(person)]}`, onclick: () => personDialog(event, person, back) }, person.name, person.reply && person.reply.total > 1 && h("small", { className: "num" }, `+${person.reply.total - 1}`)); return [person, chip]; });
     let only = "";
-    const input = h("input", { type: "search", placeholder: "找姓名或職位", "aria-label": "找姓名或職位", oninput: () => draw() });
+    const input = h("input", { type: "search", placeholder: "找姓名", "aria-label": "找姓名", oninput: () => draw() });
     const keys = Object.entries(STATES).map(([key, name]) => [key, people.filter(person => stateOf(person) === key).length, name]).filter(([key, count]) => count || key !== "here")
       .map(([key, count, name]) => { const button = h("button", { className: `chip ${key}`, "aria-pressed": "false", onclick: () => { only = only === key ? "" : key; draw(); } }, `${name} ${count}`); button.dataset.key = key; return button; });
     const draw = () => {
       const word = input.value.trim();
       keys.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.key === only)));
-      chips.forEach(([person, chip]) => chip.classList.toggle("dim", Boolean(only && stateOf(person) !== only || word && !`${label(person)}${person.position}`.toLowerCase().includes(word.toLowerCase()))));
+      chips.forEach(([person, chip]) => chip.classList.toggle("dim", Boolean(only && stateOf(person) !== only || word && !label(person).toLowerCase().includes(word.toLowerCase()))));
     };
     return h("div", { className: "stack" }, h("div", { className: "keys" }, keys, input),
       h("p", { className: "eat num" }, [["訂餐", totals.total], ["會員", totals.members], ["攜伴大人", totals.adults], ["小孩", totals.children], ["吃素", totals.vegetarian]].map(([name, count]) => h("span", {}, name, " ", h("b", {}, count)))),
-      h("div", { className: "wall" }, data.groups.map(name => { const rows = chips.filter(([person]) => person.group === name);
-        return rows.length > 0 && h("div", {}, h("strong", {}, name), h("span", { className: "num soft", title: "已回覆／全部" }, `${rows.filter(([person]) => stateOf(person) !== "wait").length}/${rows.length}`), h("div", { className: "names" }, rows.map(([, chip]) => chip))); })));
+      h("div", { className: "wall names" }, chips.map(([, chip]) => chip)));
   }
 
   const rights = event => {
@@ -150,7 +149,7 @@
     const act = (action, extra) => run(async () => { await save(action, { eventId: event.event_id, memberId: person.member_id, ...extra }, async () => { close(); await back(); }); });
     const form = allow.reply && !arrival && App.partyForm(reply && reply.going ? reply : null);
     const answer = !reply ? "還沒回覆" : reply.going ? `報名共 ${reply.total} 位${reply.vegetarian ? `，${reply.vegetarian} 位吃素` : ""}${reply.guests ? `；同行：${reply.guests}` : ""}` : "已回覆不克出席";
-    const close = dialog(label(person), h("p", { className: "soft" }, person.position),
+    const close = dialog(label(person),
       h("p", {}, h("strong", { className: "num" }, arrival ? `${time.clock(arrival.at)} 已簽到` : answer)),
       allow.checkin && !arrival && h("button", { className: "wide", onclick: act("manualCheckin") }, event.past ? "補登出席" : "協助簽到"),
       form && [form.node, h("div", { className: "row" }, h("button", { className: allow.checkin ? "plain" : "", onclick: run(async () => { await save("rsvpFor", { eventId: event.event_id, memberId: person.member_id, ...form.read() }, async () => { close(); await back(); }); }) }, reply && reply.going ? "更新人數" : "登記參加"),
@@ -288,10 +287,10 @@
   }
 
   function exportEvent(event, totals, people) {
-    download([["職位", "姓名", "英文名", "回覆", "攜伴大人", "小孩", "素食", "合計", "同行者", "簽到時間"],
-      ...people.map(({ reply, arrival, ...person }) => [person.position, person.name, person.english, !reply ? "未回覆" : reply.going ? "參加" : "不克出席",
+    download([["姓名", "英文名", "回覆", "攜伴大人", "小孩", "素食", "合計", "同行者", "簽到時間"],
+      ...people.map(({ reply, arrival, ...person }) => [person.name, person.english, !reply ? "未回覆" : reply.going ? "參加" : "不克出席",
         ...(reply && reply.going ? [reply.adults, reply.children, reply.vegetarian, reply.total, reply.guests] : ["", "", "", "", ""]), arrival ? time.short(arrival.at) : ""]),
-      ["合計", `${totals.members} 位會員`, "", "", totals.adults, totals.children, totals.vegetarian, totals.total, "", ""]], `${event.start_at.slice(0, 10)} ${event.title}`);
+      ["合計", `${totals.members} 位會員`, "", totals.adults, totals.children, totals.vegetarian, totals.total, "", ""]], `${event.start_at.slice(0, 10)} ${event.title}`);
   }
 
   /* ---------- 會員 ---------- */
@@ -317,34 +316,11 @@
       h("div", { className: "row" }, h("button", { onclick: () => App.shareLine(`${text}\n${url}`) }, "分享到 LINE"), h("button", { className: "plain", onclick: () => App.copy(`${text}\n${url}`) }, "複製")));
   }
 
-  const POSITIONS = ["會長", "上屆會長", "第一副會長", "第二副會長", "第三副會長", "秘書", "財務", "總管", "聯絡", "理事", "會員委員會主席", "服務委員會主席", "公關委員會主席"];
-  /** 職位可自由輸入，並建議常用和目前用過的名稱。 */
-  function positionInput(value, props) {
-    if (!document.getElementById("positions")) document.body.append(h("datalist", { id: "positions" }));
-    document.getElementById("positions").replaceChildren(...[...new Set([...POSITIONS, ...data.members.map(member => member.position)])].filter(name => name !== "會員").map(name => h("option", { value: name })));
-    const input = h("input", { maxLength: 20, value: value === "會員" ? "" : value || "", placeholder: "會員", ...props });
-    input.setAttribute("list", "positions");
-    return input;
-  }
-
-  /** 一次編排整個年度的職位；換屆前可先排好下年度，7/1 自動生效。 */
-  async function rolesPage(term) {
-    const { blank, roles } = await api("termRoles", { term });
-    const people = data.members.filter(member => member.active);
-    const fields = people.map(member => positionInput(roles[member.member_id], { "aria-label": `${member.name}的職位` }));
-    const year = (value, name) => h("button", { "aria-pressed": String(value === term), onclick: run(() => rolesPage(value)) }, name);
-    frame("members", h("section", { className: "stack" }, h("div", {}, h("button", { className: "quiet", onclick: () => membersPage() }, "← 會員名單")),
-      h("div", { className: "row between" }, h("div", {}, h("h1", {}, `${termName(term)}職位`), h("p", { className: "soft" }, term > data.term ? `${term} 年 7 月 1 日自動生效` : "名單排序和稱呼會跟著改變")), h("div", { className: "segment" }, year(data.term, "本年度"), year(data.term + 1, "下年度"))),
-      blank && h("p", { className: "answer no" }, "這個年度還沒編排，先帶入前一年度的職位，修改後請儲存。"),
-      h("form", { className: "stack", onsubmit: run(async () => { await save("saveRoles", { term, roles: people.map((member, i) => ({ memberId: member.member_id, position: fields[i].value })) }, () => rolesPage(term)); }) },
-        h("ul", { className: "list roles" }, people.map((member, i) => h("li", {}, h("strong", { className: "grow" }, label(member)), fields[i]))), h("div", {}, h("button", {}, "儲存年度職位")))));
-  }
-
   function memberForm(member) {
-    const value = member || { position: "", active: true, greet: true };
+    const value = member || { active: true, greet: true };
     const input = (key, props) => h("input", { value: value[key] || "", ...props });
     const fields = {
-      name: input("name", { required: true, maxLength: 30 }), english: input("english", { maxLength: 30, placeholder: "例如 David" }), position: positionInput(value.position),
+      name: input("name", { required: true, maxLength: 30 }), english: input("english", { maxLength: 30, placeholder: "例如 David" }),
       phone: input("phone", { type: "tel", inputMode: "numeric" }), birthday: input("birthday", { placeholder: "例如 7/27" })
     };
     const active = h("input", { type: "checkbox", checked: value.active });
@@ -364,7 +340,7 @@
         await reload();
         membersPage();
         toast(result.message);
-      }) }, h("div", { className: "fields" }, h("label", {}, "姓名", fields.name), h("label", {}, "英文名", fields.english), h("label", {}, "本年度職位", fields.position, h("span", { className: "hint" }, "沒有職務就留白")),
+      }) }, h("div", { className: "fields" }, h("label", {}, "姓名", fields.name), h("label", {}, "英文名", fields.english),
         h("label", {}, "手機", fields.phone), h("label", {}, "生日", fields.birthday)),
       h("label", { className: "check" }, active, "目前是會員"), h("label", { className: "check" }, greet, "送生日祝福"), h("button", {}, "儲存")));
   }
@@ -387,18 +363,18 @@
         h("span", { className: !member.active ? "tag" : member.bound ? "tag blue" : "tag" }, !member.active ? "已離會" : member.bound ? "已綁定" : "未綁定"));
     };
     const count = () => { summary.textContent = `已勾選 ${picked.size} 位`; };
-    const list = searchList([...data.members].sort((a, b) => a.name.localeCompare(b.name, "zh-Hant")), label, row,
+    const list = searchList(data.members, label, row,
       [["全體會員", member => member.active], ["尚未綁定 LINE", member => member.active && !member.bound], ["沒有生日", member => member.active && !member.birthday], ["已離會", member => !member.active]], found => { visible = found; });
     const redraw = () => { count(); list.querySelector("input[type=search]").dispatchEvent(new Event("input")); };
     if (typeof preset === "number") { list.querySelector("select[aria-label=篩選]").value = preset; redraw(); }
     frame("members",
       data.applications.length > 0 && h("section", { className: "stack" }, h("h2", {}, "等待確認身分"), data.applications.map(applicationRow)),
       h("section", { className: "stack" }, h("div", { className: "row between" }, h("div", {}, h("h1", {}, "會員名單"), h("p", { className: "soft num" }, `共 ${active.length} 位，已綁定 LINE ${active.filter(member => member.bound).length} 位`)),
-        h("div", { className: "row" }, h("button", { className: "quiet compact", onclick: () => { picking = !picking; bar.hidden = !picking; redraw(); } }, "批次設定"), h("button", { className: "quiet compact", onclick: run(inviteList) }, "邀請綁定"), h("button", { className: "quiet compact", onclick: exportMembers }, "匯出"), h("button", { className: "quiet compact", onclick: run(() => rolesPage(data.term)) }, "年度職位"), h("button", { className: "plain compact", onclick: rosterForm }, "匯入名冊"), h("button", { className: "compact", onclick: () => memberForm() }, "新增會員"))),
+        h("div", { className: "row" }, h("button", { className: "quiet compact", onclick: () => { picking = !picking; bar.hidden = !picking; redraw(); } }, "批次設定"), h("button", { className: "quiet compact", onclick: run(inviteList) }, "邀請綁定"), h("button", { className: "quiet compact", onclick: exportMembers }, "匯出"), h("button", { className: "plain compact", onclick: rosterForm }, "匯入名冊"), h("button", { className: "compact", onclick: () => memberForm() }, "新增會員"))),
       bar, list));
   }
 
-  const inviteMessage = member => `${member.name}${member.position === "會員" ? "獅友" : member.position}您好，請點連結完成群愛獅子會身分確認。連結只能使用一次，請勿轉傳。`;
+  const inviteMessage = member => `${member.name}獅友您好，請點連結完成群愛獅子會身分確認。連結只能使用一次，請勿轉傳。`;
 
   /** 還沒綁定的會員：逐位分享，或匯出整份清單。 */
   async function inviteList() {
@@ -420,7 +396,7 @@
     download([["姓名", "英文名", "手機", "生日", "狀態", "LINE"], ...data.members.map(member => [member.name, member.english, member.phone, member.birthday, member.active ? "會員" : "已離會", member.bound ? "已綁定" : ""])], "會員名單");
   }
 
-  const HEADERS = { name: ["姓名", "中文姓名", "中文名", "會員姓名", "會員"], english: ["英文名", "英文姓名", "英文", "獅名"], position: ["職位", "職務", "職稱", "年度職位"], phone: ["電話", "手機", "手機號碼", "聯絡電話"], birthday: ["生日", "出生日期", "生日月日"] };
+  const HEADERS = { name: ["姓名", "中文姓名", "中文名", "會員姓名", "會員"], english: ["英文名", "英文姓名", "英文", "獅名"], phone: ["電話", "手機", "手機號碼", "聯絡電話"], birthday: ["生日", "出生日期", "生日月日"] };
   App.parseRoster = text => {
     const lines = String(text).replace(/\r/g, "").split("\n").filter(line => line.trim()).map(line => line.split("\t").map(cell => cell.trim().replace(/^"|"$/g, "")));
     const at = Object.fromEntries(Object.entries(HEADERS).map(([key, names]) => [key, (lines[0] || []).findIndex(cell => names.includes(cell))]));
@@ -432,8 +408,8 @@
   };
 
   function rosterForm() {
-    const text = h("textarea", { rows: 8, placeholder: "姓名\t英文名\t職位\t手機\t生日", "aria-label": "名冊內容" });
-    const preview = h("p", { className: "soft" }, "會依姓名新增或更新，不會刪除任何人；空白的欄位不會蓋掉原有資料。職位寫入本年度。");
+    const text = h("textarea", { rows: 8, placeholder: "姓名\t英文名\t手機\t生日", "aria-label": "名冊內容" });
+    const preview = h("p", { className: "soft" }, "會依姓名新增或更新，不會刪除任何人；空白的欄位不會蓋掉原有資料。");
     const send = h("button", { disabled: true, onclick: run(async () => {
       const { rows } = App.parseRoster(text.value);
       const result = await api("importRoster", { rows });
@@ -473,8 +449,8 @@
       const mark = person.marks[i];
       return h("li", {}, h("div", {}, event.title, h("div", { className: "small soft num" }, `${time.full(event.start_at)}${mark.at ? `　${time.clock(mark.at)} ${mark.source}` : ""}`)), h("span", { className: ["tag", "tag bad", "tag good"][mark.state] }, STATE[mark.state]));
     }).reverse()));
-    const memberView = () => searchList(people, person => `${label(person)} ${person.position}`, person => h("li", {},
-      h("button", { className: "item", onclick: () => detail(person) }, h("strong", {}, label(person)), h("div", { className: "small soft" }, person.position)),
+    const memberView = () => searchList(people, label, person => h("li", {},
+      h("button", { className: "item", onclick: () => detail(person) }, h("strong", {}, label(person))),
       h("span", { className: "num" }, `${person.count}／${events.length}　`, h("strong", {}, rate(person.count)))), [["全部", () => true], ["全勤", person => person.count === events.length], ["從未出席", person => !person.count]]);
 
     const eventView = () => {
@@ -484,8 +460,8 @@
         const i = Number(select.value);
         const rows = report.members.map(member => ({ ...member, mark: member.marks[i] }));
         holder.replaceChildren(h("div", { className: "panel figures" }, STATE.map((name, state) => h("div", { className: "num" }, name, h("b", {}, rows.filter(row => row.mark.state === state).length))).reverse()),
-          h("div", {}, h("button", { className: "plain compact", onclick: () => download([["職位", "姓名", "英文名", "狀態", "簽到時間", "來源"], ...rows.map(row => [row.position, row.name, row.english, STATE[row.mark.state], row.mark.at ? time.short(row.mark.at) : "", row.mark.source || ""])], `${events[i].start_at.slice(0, 10)} ${events[i].title} 出席`) }, "匯出這場")),
-          searchList(rows, row => `${label(row)} ${row.position}`, row => h("li", {}, h("div", {}, h("strong", {}, label(row)), row.mark.at && h("div", { className: "small soft num" }, `${time.clock(row.mark.at)} ${row.mark.source}`)), h("span", { className: ["tag", "tag bad", "tag good"][row.mark.state] }, STATE[row.mark.state])),
+          h("div", {}, h("button", { className: "plain compact", onclick: () => download([["姓名", "英文名", "狀態", "簽到時間", "來源"], ...rows.map(row => [row.name, row.english, STATE[row.mark.state], row.mark.at ? time.short(row.mark.at) : "", row.mark.source || ""])], `${events[i].start_at.slice(0, 10)} ${events[i].title} 出席`) }, "匯出這場")),
+          searchList(rows, label, row => h("li", {}, h("div", {}, h("strong", {}, label(row)), row.mark.at && h("div", { className: "small soft num" }, `${time.clock(row.mark.at)} ${row.mark.source}`)), h("span", { className: ["tag", "tag bad", "tag good"][row.mark.state] }, STATE[row.mark.state])),
             [["全部", () => true], ["已出席", row => row.mark.state === 2], ["未出席", row => row.mark.state !== 2], ["報名未到", row => row.mark.state === 1]]));
       };
       select.addEventListener("change", draw);
@@ -493,21 +469,15 @@
       return h("div", { className: "stack" }, h("label", {}, "活動", select), holder);
     };
 
-    const groupView = () => h("ul", { className: "list" }, data.groups.filter(name => people.some(person => person.group === name)).map(name => {
-      const rows = people.filter(person => person.group === name);
-      const share = Math.round(rows.reduce((sum, person) => sum + person.count, 0) / (rows.length * events.length) * 100);
-      return h("li", {}, h("div", { className: "grow" }, h("div", { className: "row between" }, h("strong", {}, name), h("span", { className: "num" }, `${rows.length} 位　${share}%`)), h("div", { className: "meter" }, h("b", { style: `width:${share}%` }))));
-    }));
-
     frame("report", h("section", { className: "stack" },
       h("div", { className: "row between" }, h("h1", {}, "出席統計"), h("button", { className: "plain compact", disabled: !events.length, onclick: () => download([
-        ["職位", "姓名", "英文名", "出席", "出席率", ...events.map(event => `${event.start_at.slice(0, 10)} ${event.title}`)],
-        ...people.map(person => [person.position, person.name, person.english, person.count, rate(person.count), ...person.marks.map(mark => (mark.state ? STATE[mark.state] : ""))])], `${termName(report.term)} 出席統計`) }, "匯出全部")),
+        ["姓名", "英文名", "出席", "出席率", ...events.map(event => `${event.start_at.slice(0, 10)} ${event.title}`)],
+        ...people.map(person => [person.name, person.english, person.count, rate(person.count), ...person.marks.map(mark => (mark.state ? STATE[mark.state] : ""))])], `${termName(report.term)} 出席統計`) }, "匯出全部")),
       h("label", { className: "term" }, "年度（7 月到隔年 6 月）", term)),
     events.length ? [
       h("section", { className: "figures" }, h("div", { className: "num" }, "活動場次", h("b", {}, events.length)), h("div", { className: "num" }, "平均出席會員", h("b", {}, Math.round(total / events.length))), h("div", { className: "num" }, "整體出席率", h("b", {}, people.length ? `${Math.round(total / events.length / people.length * 100)}%` : "—"))),
-      h("div", {}, h("div", { className: "segment" }, view("members", "依會員"), view("events", "依活動"), view("groups", "依職務"))),
-      { members: memberView, events: eventView, groups: groupView }[period.view]()
+      h("div", {}, h("div", { className: "segment" }, view("members", "依會員"), view("events", "依活動"))),
+      { members: memberView, events: eventView }[period.view]()
     ] : h("div", { className: "panel soft" }, "這個年度還沒有結束的活動。"));
   }
 
@@ -542,9 +512,9 @@
       result.replaceChildren(h("p", { className: "soft" }, "讀取中…"));
       try {
         const book = await window.readXlsx(file.files[0]);
-        const source = Object.fromEntries(["Members", "Terms", "MemberRoles", "Events", "EventRegistrations", "Attendance", "Guests"].map(name => [name, book[name] || []]));
+        const source = Object.fromEntries(["Members", "Events", "EventRegistrations", "Attendance", "Guests"].map(name => [name, book[name] || []]));
         const preview = await api("importOld", source);
-        result.replaceChildren(h("div", { className: "panel figures" }, [["會員", preview.members], ["年度職位", preview.roles], ["活動", preview.events], ["報名", preview.registrations], ["出席", preview.attendance]].map(([name, count]) => h("div", { className: "num" }, name, h("b", {}, count)))),
+        result.replaceChildren(h("div", { className: "panel figures" }, [["會員", preview.members], ["活動", preview.events], ["報名", preview.registrations], ["出席", preview.attendance]].map(([name, count]) => h("div", { className: "num" }, name, h("b", {}, count)))),
           h("ul", { className: "small" }, preview.problems.map(problem => h("li", {}, problem))),
           h("button", { onclick: run(async () => { const done = await api("importOld", { ...source, confirm: true }); close(); await reload(); await settingsPage(); toast(done.message); }) }, "確認搬入"));
       } catch (error) { result.replaceChildren(h("p", { className: "answer no" }, error.message)); }

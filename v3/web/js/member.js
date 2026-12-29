@@ -167,7 +167,7 @@
     const profile = () => {
       const phone = h("input", { type: "tel", inputMode: "numeric", value: home.phone, placeholder: "0912345678" });
       const greet = h("input", { type: "checkbox", checked: home.greet });
-      const close = App.dialog("我的資料", h("p", {}, `${App.label(member)}　${member.position}`), h("form", { className: "stack", onsubmit: run(async () => {
+      const close = App.dialog("我的資料", h("p", {}, App.label(member)), h("form", { className: "stack", onsubmit: run(async () => {
         const result = await api("saveProfile", { phone: phone.value, greet: greet.checked });
         close();
         await App.go("home", event && event.event_id);

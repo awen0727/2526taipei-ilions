@@ -2,7 +2,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { getPlatformProxy } from "wrangler";
 import worker from "../src/index.js";
-import { clock, taipei, termOf, today } from "../src/util.js";
+import { clock, taipei, today } from "../src/util.js";
 
 const proxy = await getPlatformProxy({ persist: false });
 export const mf = { dispose: () => proxy.dispose(), getD1Database: () => proxy.env.DB };
@@ -60,7 +60,6 @@ export async function setup() {
   await DB.batch([
     ["A", "Ann", "Ua"], ["B", "", null], ["C", "", "Uc"]
   ].map(([key, english, user]) => DB.prepare("INSERT INTO members (member_id, name, english, phone, line_user_id) VALUES (?, ?, ?, '0912345678', ?)").bind(key, `${key}君`, english, user)));
-  await DB.prepare("INSERT INTO roles (term, member_id, position) VALUES (?, 'A', '秘書'), (?, 'B', '理事')").bind(termOf(), termOf()).run();
   const year = `${today().slice(0, 4)}-12-31`;
   await DB.batch([["Uo", "總管", 1, "", ""], ["Ue", "活動", 0, "events", year], ["Um", "會籍", 0, "members", year], ["Us", "現場", 0, "onsite", year], ["Ux", "過期", 0, "events", today(-1)]]
     .map(row => DB.prepare("INSERT INTO admins (line_user_id, name, owner, perms, expires_on, admin_id) VALUES (?, ?, ?, ?, ?, ?)").bind(...row, `AD${row[0]}`)));

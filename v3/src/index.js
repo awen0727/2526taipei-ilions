@@ -15,7 +15,7 @@ const ADMIN = {
   saveEvent: [admin.saveEvent, ["events"]], setEvent: [admin.setEvent, ["events"]], deleteEvent: [admin.deleteEvent, ["events"]], pushPreview: [pushPreview, ["events"]], pushEvent: [pushEvent, ["events"]],
   drawState: [drawState, ["events", "onsite"]], drawSave: [drawSave, ["events", "onsite"]], draw: [draw, ["events", "onsite"]], drawAbsent: [drawAbsent, ["events", "onsite"]], drawReset: [drawReset, ["events", "onsite"]],
   report: [admin.report, ["events", "members"]],
-  saveMember: [admin.saveMember, ["members"]], setActive: [admin.setActive, ["members"]], unbind: [admin.unbind, ["members"]], inviteMember: [admin.inviteMember, ["members"]], inviteBatch: [admin.inviteBatch, ["members"]], resolveApplication: [admin.resolve, ["members"]], importRoster: [admin.importRoster, ["members"]], termRoles: [admin.termRoles, ["members"]], saveRoles: [admin.saveRoles, ["members"]],
+  saveMember: [admin.saveMember, ["members"]], setActive: [admin.setActive, ["members"]], unbind: [admin.unbind, ["members"]], inviteMember: [admin.inviteMember, ["members"]], inviteBatch: [admin.inviteBatch, ["members"]], resolveApplication: [admin.resolve, ["members"]], importRoster: [admin.importRoster, ["members"]],
   inviteAdmin: [admin.inviteAdmin, ["owner"]], saveAdmin: [admin.saveAdmin, ["owner"]], removeAdmin: [admin.removeAdmin, ["owner"]], setGroup: [admin.setGroup, ["owner"]],
   importOld: [importOld, ["owner"]], saveSettings: [admin.saveSettings, ["owner"]], auditLog: [admin.auditLog, ["owner"]], lineStatus: [admin.lineStatus, ["owner", "events"]], installMenus: [admin.installMenus, ["owner"]], lineCheck: [lineCheck, ["owner"]], connectBot: [connectBot, ["owner"]]
 };

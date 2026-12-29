@@ -29,7 +29,7 @@ export async function requireUser(env, session) {
   return user;
 }
 
-export const memberOf = (env, userId) => first(env, "SELECT * FROM people WHERE line_user_id = ? AND active = 1", userId);
+export const memberOf = (env, userId) => first(env, "SELECT * FROM members WHERE line_user_id = ? AND active = 1", userId);
 export const requireMember = async (env, userId) => (await memberOf(env, userId)) || fail("UNBOUND", "請先完成身分綁定");
 
 /** 任期到期當天仍有效，隔天自動失去權限。 */

@@ -91,15 +91,6 @@ const steps = {
     await p.getByLabel("名冊內容").fill("姓名\t英文名\t職位\t手機\n測試員\tTest\t理事\t912345678");
     await button(p, "匯入").click();
     await toast(p, "新增 1 位");
-    await button(p, "年度職位").click();
-    await p.waitForSelector("text=儲存年度職位");
-    await shot("roles");
-    await button(p, "下年度").click();
-    await p.waitForSelector("text=還沒編排");
-    await p.locator(".roles input").first().fill("上屆會長");
-    await button(p, "儲存年度職位").click();
-    await toast(p, "年度職位已儲存");
-    assert.equal(await p.locator("text=還沒編排").count(), 0);
     await button(p, "報表").click();
     await p.waitForSelector("text=整體出席率");
     await shot("report");
@@ -110,9 +101,6 @@ const steps = {
     await button(p, "依活動").click();
     await p.waitForSelector("text=匯出這場");
     await shot("report-event");
-    await button(p, "依職務").click();
-    await p.waitForSelector(".meter");
-    await shot("report-zone");
   },
   async 設定(p, shot) {
     await button(p, "管理").first().click();
@@ -175,7 +163,7 @@ const steps = {
     await p.waitForSelector("text=生日快樂");
     await shot("chat-group");
     await button(p, "＠報名狀況").click();
-    await p.waitForSelector("text=理事與委員：報名");
+    await p.waitForSelector("text=位未回覆");
     await shot("chat-status");
   },
   async 抽獎(p, shot) {

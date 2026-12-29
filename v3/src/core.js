@@ -1,5 +1,5 @@
 /** 報名、簽到、統計的共用規則；網頁和 LINE Bot 都走這裡。 */
-import { all, fail, first, groupOf, now, run, taipei, text, today } from "./util.js";
+import { all, fail, first, now, run, taipei, text, today } from "./util.js";
 
 export const regOpen = event => event.status === "active" && event.reg_status === "open" && taipei() < event.reg_deadline;
 export const checkinOpen = event => event.status === "active" && event.checkin_status === "open" && event.start_at.slice(0, 10) === today();
@@ -10,7 +10,7 @@ export function eventView(event) {
   return { ...view, reg_open: regOpen(event), checkin_open: checkinOpen(event), today: day === today(), past: day < today() };
 }
 
-export const memberView = row => ({ member_id: row.member_id, name: row.name, english: row.english, position: row.position, group: groupOf(row.position) });
+export const memberView = row => ({ member_id: row.member_id, name: row.name, english: row.english });
 
 export function party(row) {
   return { going: Boolean(row.going), adults: row.adults, children: row.children, vegetarian: row.vegetarian, guests: row.guests || "", total: row.going ? 1 + row.adults + row.children : 0 };
@@ -18,7 +18,7 @@ export function party(row) {
 export const partyText = value => `共 ${value.total} 位${value.vegetarian ? `，其中 ${value.vegetarian} 位吃素` : ""}`;
 
 export const requireEvent = async (env, eventId) => (await first(env, "SELECT * FROM events WHERE event_id = ?", text(eventId, 60, "活動"))) || fail("INPUT", "找不到活動");
-export const requireMemberRow = async (env, memberId) => (await first(env, "SELECT * FROM people WHERE member_id = ?", text(memberId, 60, "會員"))) || fail("INPUT", "找不到會員");
+export const requireMemberRow = async (env, memberId) => (await first(env, "SELECT * FROM members WHERE member_id = ?", text(memberId, 60, "會員"))) || fail("INPUT", "找不到會員");
 export const upcoming = (env, limit = 10) => all(env, "SELECT * FROM events WHERE status = 'active' AND start_at >= ? ORDER BY start_at LIMIT ?", today(), limit);
 export const replyOf = async (env, eventId, memberId) => { const row = await first(env, "SELECT * FROM registrations WHERE event_id = ? AND member_id = ?", eventId, memberId); return row && party(row); };
 

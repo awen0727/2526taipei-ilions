@@ -160,7 +160,7 @@ export async function linkAdminMenus(env) {
 
 /* ---------- 每日排程 ---------- */
 export async function birthdayPeople(env, date) {
-  return all(env, "SELECT * FROM people WHERE active = 1 AND greet = 1 AND birthday = ?", `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`);
+  return all(env, "SELECT * FROM members WHERE active = 1 AND greet = 1 AND birthday = ?", `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`);
 }
 export const claim = (env, key) => run(env, "INSERT OR IGNORE INTO notices (key, sent_at) VALUES (?, ?)", key, now());
 export const release = (env, key) => run(env, "DELETE FROM notices WHERE key = ?", key);
