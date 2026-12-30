@@ -55,6 +55,8 @@
   App.startDemo = async () => {
     backend = await window.DemoBackend.create(await window.initSqlJs(), window.DEMO_SCHEMA);
     App.lineName = "示範使用者";
+    // 供畫面測試模擬其他人從群組連結送出申請
+    window.demoApply = async rows => { for (const [i, row] of rows.entries()) await backend.call({ action: "apply", ...row, lineName: `群組 ${i + 1}`, session: (await backend.call({ action: "login", idToken: `Ugroup${i}` })).session }); };
     const connect = () => App.connect({ transport: async payload => { await new Promise(resolve => setTimeout(resolve, 60)); return backend.call(payload); }, renew: async () => (await backend.call({ action: "login", idToken: user })).session });
     connect();
     const go = (view, data) => () => { current = view; return App.go(view, typeof data === "function" ? data() : data).catch(error => { App.toast(error.message, true); return App.go("home"); }); };

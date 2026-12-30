@@ -82,7 +82,22 @@ const steps = {
     await shot("members", true);
     await button(p, "核准").click();
     await toast(p, "已核准");
+    // 群組連結帶進來的申請：相符的一次核准，名冊沒有的直接新增
+    const [one, two] = await p.evaluate(async () => (await App.api("adminData")).members.filter(member => member.active && !member.bound).slice(0, 2));
+    await p.evaluate(rows => window.demoApply(rows), [{ name: one.name, phone: one.phone }, { name: two.name, phone: two.phone }, { name: "新朋友", phone: "0988777666" }]);
+    await button(p, "首頁").click();
+    await p.getByRole("button", { name: /^會員\s*3/ }).click();
+    await shot("approve-all", true);
+    await button(p, "一次核准相符的 2 位").click();
+    await button(p, "全部核准").click();
+    await toast(p, "已核准 2 位");
+    await p.getByLabel("對應的會員").selectOption("new");
+    await button(p, "核准").click();
+    await toast(p, "已核准綁定");
+    await p.getByRole("button", { name: /新朋友/ }).waitFor();
     await button(p, "邀請綁定").click();
+    assert.match(await p.getByLabel("群組邀請訊息").inputValue(), /liff\.line\.me/);
+    await shot("invite-group");
     await button(p, "產生連結").click();
     await toast(p, "新產生");
     await p.waitForSelector("dialog .list button");

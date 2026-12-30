@@ -148,7 +148,7 @@ export async function saveMember(env, payload, admin) {
     await run(env, `UPDATE members SET ${keys.map(key => `${key} = ?`).join(", ")} WHERE member_id = ?`, ...Object.values(values), payload.memberId);
   } else await run(env, `INSERT INTO members (${keys.join(", ")}, member_id) VALUES (${keys.map(() => "?").join(", ")}, ?)`, ...Object.values(values), memberId);
   await audit(env, admin.name, payload.memberId ? "修改會員" : "新增會員", fullName(values));
-  return { message: "會員資料已儲存" };
+  return { memberId, message: "會員資料已儲存" };
 }
 
 export async function setActive(env, payload, admin) {

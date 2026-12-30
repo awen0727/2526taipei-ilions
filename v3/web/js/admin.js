@@ -334,18 +334,38 @@
   }
 
   /* ---------- 會員 ---------- */
+  const unbound = () => data.members.filter(member => member.active && !member.bound);
+  /** 姓名、手機都與名冊相符的會員。 */
+  const exact = application => unbound().find(member => member.phone && member.name === application.name && member.phone === application.phone);
+
+  /** 貼群組後會一次進來很多申請；兩項都相符的可以一起核准，其餘逐筆看。 */
+  function approveAll() {
+    const matched = data.applications.filter(exact);
+    return matched.length > 1 && h("div", {}, h("button", { onclick: run(async () => {
+      if (!await confirm(`核准這 ${matched.length} 位？`, `${matched.map(row => row.name).join("、")}\n姓名和手機都與名冊相符。`, "全部核准")) return;
+      const failed = [];
+      for (const row of matched) {
+        try { await api("resolveApplication", { applicationId: row.application_id, memberId: exact(row).member_id }); } catch (_error) { failed.push(row.name); }
+      }
+      await reload();
+      membersPage();
+      toast(failed.length ? `已核准 ${matched.length - failed.length} 位；${failed.join("、")} 沒有成功，請個別處理` : `已核准 ${matched.length} 位`, failed.length > 0);
+    }) }, `一次核准相符的 ${matched.length} 位`));
+  }
+
   function applicationRow(application) {
-    const same = data.members.filter(member => member.active && !member.bound);
-    const guess = same.find(member => member.name === application.name && member.phone === application.phone) || same.find(member => member.name === application.name);
-    const known = guess && guess.phone && guess.phone === application.phone;
-    const select = h("select", { "aria-label": "對應的會員" }, h("option", { value: "" }, "選擇對應的會員"), same.map(member => h("option", { value: member.member_id, selected: member === guess }, label(member))));
+    const same = unbound();
+    const known = exact(application);
+    const guess = known || same.find(member => member.name === application.name);
+    const select = h("select", { "aria-label": "對應的會員" }, h("option", { value: "" }, "選擇對應的會員"), !guess && h("option", { value: "new" }, `名冊沒有，新增「${application.name}」`), same.map(member => h("option", { value: member.member_id, selected: member === guess }, label(member))));
     return h("div", { className: "panel stack" },
       h("div", { className: "row between" }, h("div", {}, h("strong", {}, application.name), h("div", { className: "small soft" }, `LINE 名稱：${application.line_name || "未提供"}　手機：${application.phone}`)),
         h("span", { className: known ? "tag good" : "tag" }, known ? "手機與名冊相符" : "手機未核對")),
       h("p", { className: "small soft" }, "核准前請確認是本人。"), select,
       h("div", { className: "row" }, h("button", { className: "compact", onclick: run(async () => {
         if (!select.value) throw new Error("請選擇對應的會員");
-        await save("resolveApplication", { applicationId: application.application_id, memberId: select.value }, membersPage);
+        const memberId = select.value === "new" ? (await api("saveMember", { name: application.name, phone: application.phone })).memberId : select.value;
+        await save("resolveApplication", { applicationId: application.application_id, memberId }, membersPage);
       }) }, "核准"), h("button", { className: "warn compact", onclick: run(async () => {
         if (await confirm("拒絕這筆申請？", application.name, "拒絕申請", true)) await save("resolveApplication", { applicationId: application.application_id }, membersPage);
       }) }, "拒絕")));
@@ -414,7 +434,7 @@
     const redraw = () => { count(); list.querySelector("input[type=search]").dispatchEvent(new Event("input")); };
     if (typeof preset === "number") { list.querySelector("select[aria-label=篩選]").value = preset; redraw(); }
     frame("members",
-      data.applications.length > 0 && h("section", { className: "stack" }, h("h2", {}, "等待確認身分"), data.applications.map(applicationRow)),
+      data.applications.length > 0 && h("section", { className: "stack" }, h("h2", {}, "等待確認身分"), approveAll(), data.applications.map(applicationRow)),
       h("section", { className: "stack" }, h("div", { className: "row between" }, h("div", {}, h("h1", {}, "會員名單"), h("p", { className: "soft num" }, `共 ${active.length} 位，已綁定 LINE ${active.filter(member => member.bound).length} 位。點名字可以修改或移除`)),
         h("div", { className: "row" }, h("button", { className: "quiet compact", onclick: () => { picking = !picking; bar.hidden = !picking; redraw(); } }, "批次移除"), h("button", { className: "quiet compact", onclick: run(inviteList) }, "邀請綁定"), h("button", { className: "quiet compact", onclick: exportMembers }, "匯出"), h("button", { className: "plain compact", onclick: rosterForm }, "匯入名冊"), h("button", { className: "compact", onclick: () => memberForm() }, "新增會員"))),
       bar, list));
@@ -424,11 +444,14 @@
 
   /** 還沒綁定的會員：逐位分享，或匯出整份清單。 */
   async function inviteList() {
-    const waiting = data.members.filter(member => member.active && !member.bound);
-    if (!waiting.length) return toast("會員都已綁定 LINE");
+    const waiting = unbound();
     const holder = h("div", { className: "stack" });
-    dialog("邀請會員綁定 LINE", h("p", {}, "每位會員有自己的連結，14 天內有效，只能用一次。請傳給本人，不要貼在群組。"),
-      h("button", { onclick: run(async () => {
+    const group = h("textarea", { rows: 6, "aria-label": "群組邀請訊息", value: `各位獅友好，群愛獅子會改用新的活動報名系統。\n\n請點連結，用 LINE 登入後填寫中文姓名和手機。管理者確認後，就能報名活動和簽到：\n${APP_URL()}` });
+    dialog("邀請會員綁定 LINE",
+      h("h3", {}, "貼到群組"), h("p", { className: "soft" }, "大家共用一個連結，沒有期限。會員填寫姓名和手機後，會出現在這一頁的「等待確認身分」，由您核准。"), group,
+      h("div", { className: "row" }, h("button", { onclick: () => App.shareLine(group.value) }, "分享到 LINE 群組"), h("button", { className: "plain", onclick: () => App.copy(group.value) }, "複製訊息")),
+      h("h3", { style: "margin-top:18px" }, "個別傳送"), h("p", { className: "soft" }, waiting.length ? "每人一個專屬連結，點開就完成，不用核准。14 天內有效，只能用一次，請傳給本人，不要貼在群組。" : "名冊上的會員都已綁定，不需要專屬連結。"),
+      waiting.length > 0 && h("button", { className: "plain", onclick: run(async () => {
         const { invites, fresh } = await api("inviteBatch", { memberIds: waiting.map(member => member.member_id) });
         const urls = Object.fromEntries(invites.map(row => [row.member_id, row]));
         const rows = waiting.filter(member => urls[member.member_id]);
