@@ -207,12 +207,15 @@ test("移除會員：沒紀錄的刪除，有紀錄的改列離會", async () =>
   const eventId = await event(1);
   await call("Ua", "rsvp", { eventId, going: true });
   const { url } = await call("Um", "inviteMember", { memberId: "B" });
-  assert.match((await call("Um", "removeMember", { memberId: "A" })).message, /改列離會/);
-  assert.match((await call("Um", "removeMember", { memberId: "B" })).message, /已移除/);
+  assert.match((await call("Um", "removeMember", { memberIds: ["A", "B"] })).message, /刪除 1 位；1 位有活動紀錄，改列離會/);
   assert.deepEqual(await rows("SELECT member_id, active FROM members ORDER BY member_id"), [{ member_id: "A", active: 0 }, { member_id: "C", active: 1 }]);
   assert.equal((await call("Ux", "invitePeek", { code: new URL(url).searchParams.get("i") })).code, "INVITE");
-  assert.equal((await call("Um", "removeMember", { memberId: "A" })).code, "INPUT");
+  assert.equal((await call("Um", "removeMember", { memberIds: ["沒有"] })).code, "INPUT");
+  assert.match((await call("Um", "removeMember", { memberIds: ["A"] })).message, /資料會保留/);
   assert.equal((await call("Ua", "home")).member, null);
+  // 重新匯入正確名冊：離會的恢復，綁定還在
+  assert.match((await call("Um", "importRoster", { rows: [{ name: "A君" }, { name: "B君" }] })).message, /新增 1 位，更新 1 位（含恢復會員 1 位）/);
+  assert.equal((await call("Ua", "home")).member.name, "A君");
 });
 
 test("登記項目：依人數填寫、統計、改人數與改選項都不出錯", async () => {

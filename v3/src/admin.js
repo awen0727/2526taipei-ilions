@@ -167,18 +167,22 @@ export async function unbind(env, payload, admin) {
   return { message: "已解除 LINE 綁定" };
 }
 
-/** 移除會員：沒有任何紀錄的直接刪除；有報名或出席的改列離會，歷年統計才不會變。 */
+/** 移除會員（可多位）：沒有任何紀錄的直接刪除；有報名或出席的改列離會，歷年統計才不會變。 */
 export async function removeMember(env, payload, admin) {
-  const member = await requireMemberRow(env, payload.memberId);
-  const key = member.member_id;
-  const used = await first(env, "SELECT 1 FROM registrations WHERE member_id = ?1 UNION ALL SELECT 1 FROM attendance WHERE member_id = ?1 LIMIT 1", key);
-  if (used && !member.active) fail("INPUT", "這位已列為離會；因為有活動紀錄，資料會保留");
-  await env.DB.batch([
-    stmt(env, "UPDATE invites SET status = 'replaced' WHERE member_id = ? AND status = 'active'", key),
-    ...(used ? [stmt(env, "UPDATE members SET active = 0, updated_at = ? WHERE member_id = ?", now(), key)] : [stmt(env, "DELETE FROM roles WHERE member_id = ?", key), stmt(env, "DELETE FROM members WHERE member_id = ?", key)]),
-    auditStmt(env, admin.name, "移除會員", `${fullName(member)}${used ? "（改列離會）" : "（已刪除）"}`)
+  const ids = JSON.stringify((Array.isArray(payload.memberIds) ? payload.memberIds : []).slice(0, 1000).map(String));
+  const names = (await all(env, "SELECT name, english FROM members WHERE member_id IN (SELECT value FROM json_each(?))", ids)).map(fullName);
+  if (!names.length) fail("INPUT", "請先勾選會員");
+  const mine = "member_id IN (SELECT value FROM json_each(?1))";
+  const used = "member_id IN (SELECT member_id FROM registrations UNION SELECT member_id FROM attendance)";
+  const [, , left, gone] = await env.DB.batch([
+    stmt(env, `UPDATE invites SET status = 'replaced' WHERE status = 'active' AND ${mine}`, ids),
+    stmt(env, `DELETE FROM roles WHERE ${mine} AND NOT ${used}`, ids),
+    stmt(env, `UPDATE members SET active = 0, updated_at = ?2 WHERE active = 1 AND ${mine} AND ${used}`, ids, now()),
+    stmt(env, `DELETE FROM members WHERE ${mine} AND NOT ${used}`, ids),
+    auditStmt(env, admin.name, "移除會員", `${names.length} 位：${names.join("、")}`.slice(0, 500))
   ]);
-  return { message: used ? `${member.name} 已改列離會，過去的紀錄保留` : `已移除 ${member.name}` };
+  const parts = [gone.meta.changes && `刪除 ${gone.meta.changes} 位`, left.meta.changes && `${left.meta.changes} 位有活動紀錄，改列離會`].filter(Boolean);
+  return { message: parts.length ? `已移除：${parts.join("；")}` : "這些會員已列為離會；因為有活動紀錄，資料會保留" };
 }
 
 const inviteCode = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "").slice(0, 48);
@@ -291,7 +295,7 @@ export async function importRoster(env, payload, admin) {
   const current = new Map();
   for (const row of await all(env, "SELECT * FROM members")) current.set(nameKey(row.name), current.has(nameKey(row.name)) ? "twice" : row);
   const [rows, seen] = [[], new Set()];
-  let [added, updated] = [0, 0];
+  let [added, updated, back] = [0, 0, 0];
   for (const row of source) {
     const person = { name: text(row.name, 30, "姓名"), english: text(row.english, 30), phone: phone(row.phone), birthday: birthday(row.birthday) };
     const key = nameKey(person.name);
@@ -300,15 +304,16 @@ export async function importRoster(env, payload, admin) {
     const old = current.get(key);
     if (old === "twice") fail("INPUT", `系統裡有兩位「${person.name}」，請到會員頁個別修改`);
     const changes = Object.fromEntries(Object.entries(person).filter(([field, value]) => value && field !== "name" && value !== old?.[field]));
-    if (old && !Object.keys(changes).length) continue;
+    if (old && !Object.keys(changes).length && old.active) continue;
+    if (old && !old.active) back += 1;
     const memberId = old?.member_id || id("P");
-    rows.push({ ...person, ...old, ...changes, member_id: memberId });
+    rows.push({ ...person, ...old, ...changes, active: 1, member_id: memberId });
     if (old) updated += 1; else added += 1;
   }
-  const fields = ["name", "english", "phone", "birthday"];
+  const fields = ["name", "english", "phone", "birthday", "active"]; // 列在新名冊上的人就是會員，離會的一併恢復
   await env.DB.batch([stmt(env, `INSERT INTO members (member_id, ${fields.join(", ")}, updated_at) SELECT value ->> 'member_id', ${fields.map(field => `value ->> '${field}'`).join(", ")}, ?2 FROM json_each(?1) WHERE true
     ON CONFLICT (member_id) DO UPDATE SET ${fields.map(field => `${field} = excluded.${field}`).join(", ")}, updated_at = excluded.updated_at`, JSON.stringify(rows), now()), auditStmt(env, admin.name, "匯入名冊", `新增 ${added}、更新 ${updated}`)]);
-  return { message: `名冊匯入完成：新增 ${added} 位，更新 ${updated} 位` };
+  return { message: `名冊匯入完成：新增 ${added} 位，更新 ${updated} 位${back ? `（含恢復會員 ${back} 位）` : ""}` };
 }
 
 export async function setGroup(env, payload, admin) {

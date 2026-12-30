@@ -405,8 +405,8 @@
       member && h("div", { className: "setting" }, h("div", { className: "small soft" }, member.active ? "移除後就不能報名，也不列入名單" : "目前已離會"),
         h("div", { className: "row" }, !member.active && h("button", { className: "plain compact", onclick: run(async () => { await save("setActive", { memberIds: [member.member_id], active: true }, membersPage); close(); }) }, "恢復會員"),
           member.active && h("button", { className: "warn compact", onclick: run(async () => {
-            if (!await confirm("移除這位會員？", `${label(member)}\n沒有活動紀錄的會直接刪除；有報名或出席紀錄的改列「已離會」，過去的統計不變，之後也能恢復。`, "移除會員", true)) return;
-            await save("removeMember", { memberId: member.member_id }, membersPage);
+            if (!await confirm("移除這位會員？", `${label(member)}\n沒有活動紀錄的會直接刪除，無法復原；有報名或出席紀錄的改列「已離會」，過去的統計不變，之後也能恢復。`, "移除會員", true)) return;
+            await save("removeMember", { memberIds: [member.member_id] }, membersPage);
             close();
           }) }, "移除會員"))));
   }
@@ -419,10 +419,13 @@
     const summary = h("span", { className: "grow" });
     const bulk = value => run(async () => {
       if (!picked.size) throw new Error("請先勾選會員");
-      if (await confirm(value ? "恢復為會員？" : "改為已離會？", `已勾選 ${picked.size} 位。${value ? "" : "離會後無法報名，也不列入統計；過去的紀錄都會保留。"}`, "確定變更")) await save("setActive", { memberIds: [...picked], active: value }, membersPage);
+      const memberIds = [...picked];
+      if (value) { if (await confirm("恢復為會員？", `已勾選 ${picked.size} 位。`, "確定恢復")) await save("setActive", { memberIds, active: true }, membersPage); return; }
+      const bound = data.members.filter(member => picked.has(member.member_id) && member.bound).length;
+      if (await confirm(`移除 ${picked.size} 位會員？`, `${bound ? `其中 ${bound} 位已綁定 LINE，刪除後要重新綁定。\n` : ""}沒有活動紀錄的會直接刪除，無法復原；有報名或出席紀錄的改列「已離會」，過去的統計不變。`, "確定移除", true)) await save("removeMember", { memberIds }, membersPage);
     });
     const bar = h("div", { className: "panel row", hidden: true }, summary, h("button", { className: "quiet compact", onclick: () => { visible.forEach(member => picked.add(member.member_id)); redraw(); } }, "全選目前名單"),
-      h("button", { className: "plain compact", onclick: bulk(true) }, "恢復會員"), h("button", { className: "warn compact", onclick: bulk(false) }, "設為離會"));
+      h("button", { className: "plain compact", onclick: bulk(true) }, "恢復會員"), h("button", { className: "warn compact", onclick: bulk(false) }, "移除勾選的會員"));
     const row = member => {
       const check = picking && h("input", { type: "checkbox", className: "pick", "aria-label": label(member), checked: picked.has(member.member_id), onchange: () => { if (check.checked) picked.add(member.member_id); else picked.delete(member.member_id); count(); } });
       return h("li", {}, check, h("button", { className: "item", onclick: () => (picking ? check.click() : memberForm(member)) }, h("strong", {}, label(member))),

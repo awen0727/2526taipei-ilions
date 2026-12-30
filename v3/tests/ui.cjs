@@ -109,9 +109,10 @@ const steps = {
     await p.locator("input.pick").first().check();
     await p.locator("input.pick").nth(1).check();
     await shot("bulk");
-    await button(p, "設為離會").click();
-    await button(p, "確定變更").click();
-    await toast(p, "已更新 2 位");
+    await button(p, "移除勾選的會員").click();
+    await shot("bulk-remove");
+    await button(p, "確定移除").click();
+    await toast(p, "已移除");
     await p.locator("li button.item").first().click();
     await button(p, "移除會員").click();
     await shot("member-remove");
