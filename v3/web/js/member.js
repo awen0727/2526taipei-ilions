@@ -105,12 +105,17 @@
 
   const adminButton = home => home.admin && h("button", { className: "ghost compact", onclick: run(() => App.go("admin")) }, "管理後台");
 
+  const longDay = at => `${Number(at.slice(5, 7))} 月 ${time.day(at)} 日（${time.week(at).slice(-1)}）${time.clock(at)}`;
+  /** 報名截止時間；管理者提前關閉時不顯示日期，免得誤會還能報名。 */
+  const deadline = event => (event.reg_open ? `報名截止：${longDay(event.reg_deadline)}` : event.reg_status === "closed" ? "報名已關閉" : `報名已於 ${longDay(event.reg_deadline)} 截止`);
+
   function hero(event, home) {
     const days = App.daysTo(event.start_at);
     return h("header", { className: event.status === "canceled" ? "hero off" : "hero" },
       h("div", { className: "row between" }, h("span", {}, `${home.member.honor}，您好`), adminButton(home)), App.logo(),
-      h("h1", {}, event.title), h("p", { className: "when num" }, `${Number(event.start_at.slice(5, 7))} 月 ${time.day(event.start_at)} 日（${time.week(event.start_at).slice(-1)}）${time.clock(event.start_at)}`),
+      h("h1", {}, event.title), h("p", { className: "when num" }, longDay(event.start_at)),
       event.location && h("p", { className: "where" }, event.location),
+      event.status !== "canceled" && h("p", { className: "until num" }, deadline(event)),
       h("span", { className: "left num" }, event.status === "canceled" ? "活動已取消" : days > 0 ? `還有 ${days} 天` : "就是今天"));
   }
 
@@ -148,7 +153,7 @@
     });
     const open = event.reg_open && !event.attended_at;
     const join = h("button", { className: "wide", onclick: () => chooseParty(event, home) }, "我會參加");
-    const until = h("p", { className: "small soft num" }, event.reg_open ? `請在 ${time.short(event.reg_deadline)} 前回覆` : "報名已截止，要修改請聯絡管理者。");
+    const until = h("p", { className: "small soft num" }, "報名已截止，要修改請聯絡管理者。");
     if (event.attended_at) return h("section", { className: "rsvp" }, pass(answer && answer.going ? answer.total : 1, "已簽到", `${time.clock(event.attended_at)} 到場`));
     if (answer && answer.going) {
       return h("section", { className: "rsvp" }, pass(answer.total, "期待與您見面", [answer.total > 1 ? `含同行 ${answer.total - 1} 位` : "您本人出席", answer.vegetarian && `${answer.vegetarian} 位吃素`].filter(Boolean).join("，")),
@@ -159,7 +164,7 @@
     }
     if (!open) return h("section", { className: "rsvp" }, answer && h("strong", {}, "您已回覆不克出席"), until);
     if (answer) return h("section", { className: "rsvp" }, h("p", {}, h("strong", {}, "已收到，這次不克出席。"), "改變心意隨時可以再回覆。"), join);
-    return h("section", { className: "rsvp float" }, h("div", { className: "two" }, join, h("button", { className: "plain wide", onclick: decline }, "不克出席")), until);
+    return h("section", { className: "rsvp float" }, h("div", { className: "two" }, join, h("button", { className: "plain wide", onclick: decline }, "不克出席")));
   }
   const pass = (count, title, detail) => h("div", { className: "pass" }, h("div", { className: "seat num" }, h("span", {}, count, h("small", {}, "位"))), h("div", {}, h("strong", {}, title), h("p", { className: "soft num" }, detail)));
 
@@ -213,7 +218,7 @@
     show(h("main", { className: "phone" },
       event ? [hero(event, home), rsvpPanel(event, home), crowdPanel(event, home)] : h("header", { className: "hero" }, h("div", { className: "row between" }, h("span", {}, `${member.honor}，您好`), adminButton(home)), App.logo(), h("h1", {}, "下一場活動籌備中"), h("p", { className: "where" }, "有新活動時，會在群組通知您。")),
       others.length > 0 && h("section", { className: "sec stack" }, h("h2", {}, "其他活動"), h("ul", { className: "list" }, others.map(item => h("li", {},
-        h("button", { className: "item", onclick: () => { window.scrollTo(0, 0); drawHome(home, item.event_id); } }, h("strong", {}, item.title), h("div", { className: "small soft num" }, time.full(item.start_at))),
+        h("button", { className: "item", onclick: () => { window.scrollTo(0, 0); drawHome(home, item.event_id); } }, h("strong", {}, item.title), h("div", { className: "small soft num" }, time.full(item.start_at)), item.status !== "canceled" && h("div", { className: "small soft num" }, deadline(item))),
         h("span", { className: item.reply && item.reply.going ? "tag blue" : "tag" }, item.status === "canceled" ? "已取消" : item.reply ? (item.reply.going ? "已報名" : "不克出席") : "未回覆"))))),
       event && infoPanel(event), badgePanel(home, event, lit),
       birthdays.length > 0 && h("section", { className: "sec" }, h("h2", {}, `${month} 月壽星`), h("ul", { className: "stars num" }, birthdays.map(person => h("li", {}, h("b", {}, `${month}/${person.day}`), person.name)))),

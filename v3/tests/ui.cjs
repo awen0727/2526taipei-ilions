@@ -22,6 +22,7 @@ const steps = {
     await button(p, "確認報名").click();
     await toast(p, "共 2 位");
     await p.waitForSelector(".pass");
+    assert.match(await p.locator(".hero .until").innerText(), /報名截止：\d+ 月 \d+ 日（.）\d\d:\d\d/);
     assert.equal(await p.locator(".ring .fresh").count(), 1);
     await p.waitForTimeout(1500);
     await shot("replied", true);
