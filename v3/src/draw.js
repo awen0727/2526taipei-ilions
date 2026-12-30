@@ -1,5 +1,5 @@
 /** 抽獎：由後端以密碼學亂數抽出，同一場每人最多中一次。scope 為活動代碼；空白＝不屬於任何活動。 */
-import { all, audit, auditStmt, byName, fail, first, fullName, now, stmt, text } from "./util.js";
+import { all, audit, auditStmt, byLabel, fail, first, fullName, now, stmt, text } from "./util.js";
 import { requireEvent } from "./core.js";
 
 const SOURCES = { all: "全部會員", attended: "已簽到", going: "已報名參加", custom: "自訂名單" };
@@ -24,7 +24,7 @@ async function poolOf(env, scope, plan) {
   const columns = "SELECT m.member_id entry, m.name, m.english FROM members m";
   const rows = await (plan.source === "all" ? all(env, `${columns} WHERE m.active = 1`) : plan.source === "attended" ? all(env, `${columns} JOIN attendance a USING (member_id) WHERE a.event_id = ?`, scope)
     : all(env, `${columns} JOIN registrations r USING (member_id) WHERE r.event_id = ? AND r.going = 1 AND m.active = 1`, scope));
-  return rows.sort(byName).map(row => ({ entry: row.entry, name: fullName(row) }));
+  return rows.sort(byLabel).map(row => ({ entry: row.entry, name: fullName(row) }));
 }
 
 export async function drawState(env, payload) {

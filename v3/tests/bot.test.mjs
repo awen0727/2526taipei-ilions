@@ -184,3 +184,15 @@ test("有登記項目時，報名完成會提醒到網頁填寫；訂餐人數�
   assert.doesNotMatch((await tap("Ua", `set|${eventId}|only|0`)).text, /還要請您選/);
   assert.match((await say("Ue", "訂餐人數")).text, /餐點：魚 1/);
 });
+
+test("參加名單：以英文名為主，依設定決定是否列出姓名", async () => {
+  const { call, event, say } = await setup();
+  const eventId = await event();
+  await call("Ue", "rsvpFor", { eventId, memberId: "A", going: true, adults: 2 });
+  await call("Ue", "rsvpFor", { eventId, memberId: "C", going: true });
+  const before = (await say("Uc", "參加名單")).text;
+  assert.match(before, /2 位獅友參加，連同親友共 4 位/);
+  assert.doesNotMatch(before, /Ann/);
+  await call("Uo", "saveSettings", { show_names: "on" });
+  assert.match((await say("Uc", "參加名單")).text, /1\. Ann \+2.*2\. C君/s);
+});

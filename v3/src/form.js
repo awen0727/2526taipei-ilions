@@ -1,5 +1,5 @@
 /** 活動的登記項目（餐點、尺寸、小活動…）：管理者設定題目，會員報名時填寫。 */
-import { all, fail, first, id, run, text } from "./util.js";
+import { all, fail, first, id, run, nick, text } from "./util.js";
 
 /** 這兩張表由程式自動建立，更新網站時不必到後台執行 SQL。 */
 export const FORM_TABLES = [
@@ -45,9 +45,9 @@ export async function saveAnswers(env, eventId, memberId, total, input) {
 /** 各項目的統計；已停用的會員不列入，與訂餐人數一致。 */
 export async function tally(env, eventId, questions) {
   if (!questions.length) return [];
-  const rows = await all(env, `SELECT m.name, 1 + r.adults + r.children total, a.answers FROM registrations r JOIN members m USING (member_id)
+  const rows = await all(env, `SELECT m.name, m.english, 1 + r.adults + r.children total, a.answers FROM registrations r JOIN members m USING (member_id)
     LEFT JOIN answers a ON a.event_id = r.event_id AND a.member_id = r.member_id WHERE r.event_id = ? AND r.going = 1 AND m.active = 1 ORDER BY r.updated_at`, eventId);
-  const people = rows.map(row => ({ name: row.name, answers: readAnswers(questions, JSON.parse(row.answers || "{}"), row.total) }));
+  const people = rows.map(row => ({ name: nick(row, rows), answers: readAnswers(questions, JSON.parse(row.answers || "{}"), row.total) }));
   return questions.map(question => {
     const groups = new Map(question.options.map(option => [option, { value: option, count: 0, names: [] }]));
     let blank = 0;

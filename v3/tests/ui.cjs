@@ -42,8 +42,12 @@ const steps = {
     await shot("admin-home", true);
     await button(p, "活動").click();
     await p.getByRole("button", { name: /今日會員餐敘/ }).click();
-    await p.waitForSelector("text=會員名單");
+    await p.waitForSelector("text=回覆名單");
     await shot("event", true);
+    await button(p, "參加名單").click();
+    assert.match(await p.getByRole("textbox", { name: "參加名單" }).inputValue(), /參加名單\n.*位獅友.*1\. [A-Z]/s);
+    await shot("going");
+    await p.locator("dialog").getByRole("button", { name: "關閉" }).click();
     await p.locator(".names .chip.wait").first().click();
     await shot("person-reply");
     await button(p, "登記參加").click();

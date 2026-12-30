@@ -164,11 +164,11 @@
   const pass = (count, title, detail) => h("div", { className: "pass" }, h("div", { className: "seat num" }, h("span", {}, count, h("small", {}, "位"))), h("div", {}, h("strong", {}, title), h("p", { className: "soft num" }, detail)));
 
   function crowdPanel(event, home) {
-    const { going, people } = event.crowd;
+    const { going, total, people } = event.crowd;
     if (!going || event.status === "canceled") return null;
     const mine = event.reply && event.reply.going;
-    return h("section", { className: "sec" }, h("h2", {}, `${going} 位獅友會到`),
-      people.length > 0 ? h("ul", { className: "peers" }, people.map(person => h("li", { className: person.me ? "me" : "" }, h("span", { className: "patch" }, person.name[0]), person.name)))
+    return h("section", { className: "sec" }, h("div", {}, h("h2", {}, "參加名單"), h("p", { className: "soft num" }, `${going} 位獅友${total > going ? `，連同親友共 ${total} 位` : ""}`)),
+      people.length > 0 ? h("ul", { className: "peers" }, people.map(person => h("li", { className: person.me ? "me" : "" }, h("span", { className: "patch" }, person.name[0].toUpperCase()), person.name, person.more > 0 && h("small", { className: "num soft" }, ` +${person.more}`))))
         : h("p", { className: "soft" }, mine ? "您也在其中。" : "就等您了。"));
   }
 

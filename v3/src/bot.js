@@ -1,5 +1,5 @@
 /** LINE 對話。一對一與群組都用「回覆」，不占訊息額度。 */
-import { all, audit, byName, fail, first, fullName, honor, now, run, setting, taipei, text, today } from "./util.js";
+import { all, audit, byLabel, fail, first, fullName, honor, nick, now, run, setting, taipei, text, today } from "./util.js";
 import { adminOf, can, liffUrl, memberOf } from "./auth.js";
 import { exactMatch, memberReply, partyText, regOpen, replyOf, requireEvent, resolveApplication, totals, upcoming } from "./core.js";
 import { birthdayCard, bubble, button, eventCard, heading, line, link, mapUrl, post, say, timeText, title } from "./flex.js";
@@ -9,7 +9,7 @@ import { birthdayPeople, claim, notifyAdmins, release, replyLine } from "./line.
 const NONE = "目前沒有近期活動。";
 const COMMANDS = {
   活動: "活動", 報名: "活動", 簽到: "簽到", 行事曆: "行事曆", 我的報名: "我的報名", 查詢: "我的報名", 出席紀錄: "出席紀錄", 出席: "出席紀錄", 地點: "地點", 地址: "地點", 停車: "地點", 費用: "地點", 服裝: "地點",
-  聯絡管理者: "聯絡管理者", 功能: "功能", 選單: "功能", 本月壽星: "本月壽星", 本月預告: "本月預告", 報名狀況: "報名狀況", 綁定群組: "綁定群組", 解除群組: "解除群組",
+  聯絡管理者: "聯絡管理者", 功能: "功能", 選單: "功能", 本月壽星: "本月壽星", 本月預告: "本月預告", 報名狀況: "報名狀況", 參加名單: "參加名單", 名單: "參加名單", 綁定群組: "綁定群組", 解除群組: "解除群組",
   今日簽到: "今日簽到", 訂餐人數: "訂餐人數", 未回覆: "未回覆", 待審核: "待審核", 管理: "功能"
 };
 const parse = value => {
@@ -91,6 +91,7 @@ const MEMBER = {
     const [event] = await upcoming(env, 1);
     return event ? info(event) : say(NONE);
   },
+  參加名單: ({ env }) => goingList(env),
   async 出席紀錄({ env, member }) {
     const rows = await all(env, "SELECT e.title, e.start_at, a.checkin_at FROM events e LEFT JOIN attendance a ON a.event_id = e.event_id AND a.member_id = ? WHERE e.status = 'active' AND e.start_at < ? ORDER BY e.start_at DESC", member.member_id, today());
     if (!rows.length) return say("目前還沒有出席紀錄。");
@@ -103,6 +104,16 @@ const MEMBER = {
     return say(row ? `您已在 ${row.checkin_at.slice(11, 16)} 完成簽到。` : `${event.title}\n到現場後，請用 LINE 掃描 QR Code 簽到。`);
   }
 };
+
+/** 誰會參加。是否列出姓名，依後台「顯示參加名單」的設定。 */
+async function goingList(env) {
+  const [event] = await upcoming(env, 1);
+  if (!event) return say(NONE);
+  const rows = await all(env, "SELECT m.name, m.english, r.adults + r.children more FROM registrations r JOIN members m USING (member_id) WHERE r.event_id = ? AND r.going = 1 AND m.active = 1 ORDER BY r.updated_at", event.event_id);
+  const head = `${event.title}\n${timeText(event.start_at)}\n${rows.length} 位獅友參加，連同親友共 ${rows.reduce((sum, row) => sum + 1 + row.more, 0)} 位`;
+  if (!rows.length || (await setting(env, "show_names")) !== "on") return say(head);
+  return say(text(`${head}\n\n${rows.map((row, i) => `${i + 1}. ${nick(row, rows)}${row.more ? ` +${row.more}` : ""}`).join("\n")}`, 5000));
+}
 
 function info(event) {
   const rows = [["地點", [event.location, event.address].filter(Boolean).join("\n")], ["費用", event.fee], ["服裝", event.dress], ["停車", event.parking], ["備註", event.note]].filter(([, value]) => value);
@@ -199,7 +210,7 @@ const ADMIN = {
   }
 };
 const silentOf = async (env, event) => (await all(env, `SELECT m.name, m.english FROM members m WHERE m.active = 1
-  AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.member_id = m.member_id AND r.event_id = ?1)`, event.event_id)).sort(byName);
+  AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.member_id = m.member_id AND r.event_id = ?1)`, event.event_id)).sort(byLabel);
 
 async function adminPostback({ env, admin }, action, target, value) {
   if (action === "approve") {
@@ -258,13 +269,14 @@ const GROUP = {
     const [sum, silent] = await Promise.all([totals(env, event.event_id), silentOf(env, event)]);
     return say(`${event.title}\n${sum.members} 位會員報名，連同親友共 ${sum.total} 位\n還有 ${silent.length} 位未回覆\n\n還沒回覆的獅友請點：\n${liffUrl(env)}`);
   },
+  參加名單: env => goingList(env),
   async 本月預告(env) { return await monthCard(env) || say("本月沒有活動，也沒有壽星資料。"); },
   async 本月壽星(env) {
     const month = Number(today().slice(5, 7));
     const rows = await monthStars(env);
     return say(rows.length ? `${month} 月壽星\n${rows.map(row => `${row.birthday}　${fullName(row)}`).join("\n")}\n\n祝生日快樂！` : `${month} 月沒有壽星資料。`);
   },
-  功能: () => say("群組可用功能\n＠活動：近期活動與報名\n＠行事曆：所有近期活動\n＠地點：地點、費用、停車\n＠報名狀況：報名與未回覆人數\n＠本月壽星：本月壽星名單\n＠本月預告：本月活動與壽星\n＠聯絡管理者：管理者電話")
+  功能: () => say("群組可用功能\n＠活動：近期活動與報名\n＠行事曆：所有近期活動\n＠地點：地點、費用、停車\n＠報名狀況：報名與未回覆人數\n＠參加名單：下一場有誰參加\n＠本月壽星：本月壽星名單\n＠本月預告：本月活動與壽星\n＠聯絡管理者：管理者電話")
 };
 
 async function monthStars(env) {

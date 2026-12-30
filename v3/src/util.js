@@ -74,6 +74,9 @@ export const termOf = (day = today()) => Number(day.slice(0, 4)) - (Number(day.s
 export const termEnd = term => `${term + 1}-06-30`;
 
 export const byName = (a, b) => a.name.localeCompare(b.name, "zh-Hant");
-/** 顯示用姓名「王大明 David」；稱呼一律「王大明獅友」。 */
-export const fullName = row => [row.name, row.english].filter(Boolean).join(" ");
-export const honor = row => `${row.name}獅友`;
+/** 顯示以英文名為主：完整「David 王大明」、稱呼「David 獅友」；沒有英文名就用中文。只有會員名單以中文為主。 */
+export const fullName = row => [row.english, row.name].filter(Boolean).join(" ");
+export const honor = row => (row.english ? `${row.english} 獅友` : `${row.name}獅友`);
+export const byLabel = (a, b) => fullName(a).localeCompare(fullName(b), "zh-Hant");
+/** 名單上的短名；同一份名單有人英文名相同時，補上中文才分得出來。 */
+export const nick = (row, rows) => (!row.english ? row.name : rows.filter(other => other.english.toLowerCase() === row.english.toLowerCase()).length > 1 ? fullName(row) : row.english);

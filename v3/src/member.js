@@ -1,4 +1,4 @@
-import { all, audit, fail, first, fullName, honor, id, now, phone, run, setting, stmt, taipei, text, today } from "./util.js";
+import { all, audit, fail, first, fullName, honor, id, nick, now, phone, run, setting, stmt, taipei, text, today } from "./util.js";
 import { adminOf, memberOf, readCheckinToken, requireMember } from "./auth.js";
 import { bindMember, checkinOpen, eventView, memberReply, memberView, party, partyText, recordAttendance, replyOf, requireEvent, requireMemberRow } from "./core.js";
 import { allQuestions, missing, readAnswers } from "./form.js";
@@ -20,17 +20,17 @@ export async function home(env, _payload, userId) {
   });
   const month = String(Number(today().slice(5, 7)));
   const [crowd, birthdays, [last]] = await Promise.all([
-    all(env, `SELECT r.event_id, m.member_id, m.name FROM registrations r JOIN members m USING (member_id) JOIN events e USING (event_id) WHERE r.going = 1 AND m.active = 1 AND e.start_at >= ? ORDER BY r.updated_at`, today()),
-    all(env, "SELECT name, birthday FROM members WHERE active = 1 AND greet = 1 AND birthday LIKE ?", `${month}/%`),
+    all(env, `SELECT r.event_id, r.adults + r.children more, m.member_id, m.name, m.english FROM registrations r JOIN members m USING (member_id) JOIN events e USING (event_id) WHERE r.going = 1 AND m.active = 1 AND e.start_at >= ? ORDER BY r.updated_at`, today()),
+    all(env, "SELECT name, english, birthday FROM members WHERE active = 1 AND greet = 1 AND birthday LIKE ?", `${month}/%`),
     all(env, "SELECT e.title, e.start_at, e.link_url, COUNT(*) attended FROM events e JOIN attendance a USING (event_id) WHERE e.status = 'active' AND e.start_at < ? GROUP BY e.event_id ORDER BY e.start_at DESC LIMIT 1", today())
   ]);
   // 姓名只在總管理者開啟設定後才提供；預設只給人數
   const names = (await setting(env, "show_names")) === "on";
   events.filter(event => !event.past).forEach(event => {
     const going = crowd.filter(row => row.event_id === event.event_id);
-    event.crowd = { going: going.length, people: names ? going.map(row => ({ name: row.name, me: row.member_id === member.member_id })) : [] };
+    event.crowd = { going: going.length, total: going.reduce((sum, row) => sum + 1 + row.more, 0), people: names ? going.map(row => ({ name: nick(row, going), more: row.more, me: row.member_id === member.member_id })) : [] };
   });
-  const community = { month: Number(month), birthdays: birthdays.map(row => ({ name: row.name, day: Number(row.birthday.split("/")[1]) })).sort((a, b) => a.day - b.day), last: last || null };
+  const community = { month: Number(month), birthdays: birthdays.map(row => ({ name: nick(row, birthdays), day: Number(row.birthday.split("/")[1]) })).sort((a, b) => a.day - b.day), last: last || null };
   return { ...base, community, phone: member.phone, greet: Boolean(member.greet), upcoming: events.filter(event => !event.past), history: events.filter(event => event.past && event.status === "active").reverse() };
 }
 

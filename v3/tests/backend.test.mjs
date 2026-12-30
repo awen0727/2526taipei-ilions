@@ -155,14 +155,14 @@ test("會員首頁：人數、名單開關、壽星、上一場", async () => {
   await call("Ue", "rsvpFor", { eventId, memberId: "C", going: true });
   const read = async () => { const home = await call("Ua", "home"); return [home.upcoming[0].crowd, home.community]; };
   const [crowd, community] = await read();
-  assert.deepEqual(crowd, { going: 2, people: [] });
-  assert.deepEqual(community.birthdays, [{ name: "C君", day: 1 }, { name: "A君", day: 2 }]); // B 不公開生日
+  assert.deepEqual(crowd, { going: 2, total: 2, people: [] });
+  assert.deepEqual(community.birthdays, [{ name: "C君", day: 1 }, { name: "Ann", day: 2 }]); // B 不公開生日
   assert.equal(community.last.attended, 1);
   assert.equal((await call("Ue", "saveSettings", { show_names: "on" })).code, "DENIED");
   await call("Uo", "saveSettings", { show_names: "on" });
   assert.deepEqual((await read())[0].people.map(row => [row.name, row.me]), [["B君", false], ["C君", false]]); // 只有會參加的人
   await call("Ue", "rsvpFor", { eventId, memberId: "B", going: false });
-  assert.deepEqual((await read())[0], { going: 1, people: [{ name: "C君", me: false }] });
+  assert.deepEqual((await read())[0], { going: 1, total: 1, people: [{ name: "C君", more: 0, me: false }] });
 });
 
 test("批次邀請：沿用有效連結、跳過已綁定與停用", async () => {
@@ -193,7 +193,7 @@ test("出席報表依年度切開；稱呼一律獅友", async () => {
   const { termOf } = await import("../src/util.js");
   const { report } = await import("../src/admin.js");
   const term = termOf();
-  assert.equal((await call("Ua", "home")).member.honor, "A君獅友");
+  assert.equal((await call("Ua", "home")).member.honor, "Ann 獅友");
   const eventId = await event(0);
   await call("Ue", "manualCheckin", { eventId, memberId: "A" });
   at(`${term + 1}-07-01T10:00`);
@@ -232,7 +232,7 @@ test("登記項目：依人數填寫、統計、改人數與改選項都不出�
   assert.deepEqual((await mine()).reply.missing, ["餐點"]);
   await call("Us", "rsvpFor", { eventId, memberId: "C", going: true, answers: { [meal]: ["牛"] } });
   const detail = await call("Ue", "eventDetail", { eventId });
-  assert.deepEqual(detail.tally.map(row => [row.name, row.free, row.blank, row.groups.map(group => [group.value, group.count, group.names])]), [["餐點", false, 1, [["牛", 2, ["A君", "C君"]], ["魚", 1, ["A君"]]]], ["備註", true, 1, [["不吃辣", 1, ["A君"]]]]]);
+  assert.deepEqual(detail.tally.map(row => [row.name, row.free, row.blank, row.groups.map(group => [group.value, group.count, group.names])]), [["餐點", false, 1, [["牛", 2, ["Ann", "C君"]], ["魚", 1, ["Ann"]]]], ["備註", true, 1, [["不吃辣", 1, ["Ann"]]]]]);
   await call("Ua", "rsvp", { eventId, going: true, adults: 1 }); // 在 LINE 改人數不帶答案
   assert.deepEqual((await mine()).reply.answers[meal], ["牛", "魚"]);
   const saved = (await call("Uo", "adminData")).events[0];

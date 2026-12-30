@@ -120,7 +120,10 @@ window.App = (function () {
 
   /** 獅子會年度：7 月到隔年 6 月。 */
   const termName = term => `${term}-${term + 1} 年度`;
-  const label = person => [person.name, person.english].filter(Boolean).join(" ");
+  // 顯示以英文名為主；roster 只用在會員名單與核對身分
+  const label = person => [person.english, person.name].filter(Boolean).join(" ");
+  const roster = person => [person.name, person.english].filter(Boolean).join(" ");
+  const nick = (person, people) => (!person.english ? person.name : people.filter(other => other.english.toLowerCase() === person.english.toLowerCase()).length > 1 ? label(person) : person.english);
 
   async function copy(text) {
     try {
@@ -146,7 +149,7 @@ window.App = (function () {
 
   return {
     daysTo: at => Math.round((Date.parse(at.slice(0, 10)) - Date.parse(new Date().toLocaleDateString("sv", { timeZone: "Asia/Taipei" }))) / 86400000),
-    h, show, toast, dialog, confirm, run, api, send, time, termName, label, copy, shareLine, qr, views: {},
+    h, show, toast, dialog, confirm, run, api, send, time, termName, label, roster, nick, copy, shareLine, qr, views: {},
     connect(options) { if (options.transport) transport = options.transport; renew = options.renew; session = ""; },
     go(view, ...data) { document.getElementById("toast").className = ""; clearInterval(App.timer); window.scrollTo(0, 0); return App.views[view](...data); }
   };

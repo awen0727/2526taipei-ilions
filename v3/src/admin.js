@@ -1,4 +1,4 @@
-import { all, audit, auditStmt, birthday, byName, dateOnly, fail, first, fullName, id, localTime, now, phone, run, shift, stmt, taipei, termEnd, termOf, text, today } from "./util.js";
+import { all, audit, auditStmt, birthday, byLabel, byName, dateOnly, fail, first, fullName, id, localTime, now, phone, run, shift, stmt, taipei, termEnd, termOf, text, today } from "./util.js";
 import { PERMS, can, checkinToken, liffUrl } from "./auth.js";
 import { eventView, memberView, party, partyText, recordAttendance, requireEvent, requireMemberRow, resolveApplication, saveReply, totals } from "./core.js";
 import { allQuestions, cleanQuestions, questionsOf, readAnswers, saveQuestions, tally } from "./form.js";
@@ -287,7 +287,7 @@ export async function report(env, payload) {
   const booked = new Set(going.map(row => key(row, row)));
   const mark = found => { const hit = seen.get(found); return hit ? { state: 2, at: hit.checkin_at, source: hit.source } : { state: booked.has(found) ? 1 : 0 }; };
   // 已離會但當年度有出席的人仍要列出，歷年數字才不會變動
-  const people = members.filter(row => row.active || events.some(event => seen.has(key(event, row)))).sort(byName);
+  const people = members.filter(row => row.active || events.some(event => seen.has(key(event, row)))).sort(byLabel);
   return { term, terms: [...new Set([termOf(), ...terms.map(row => termOf(`${row.month}-01`))])].sort((a, b) => b - a), events, members: people.map(row => ({ ...memberView(row), marks: events.map(event => mark(key(event, row))) })) };
 }
 
