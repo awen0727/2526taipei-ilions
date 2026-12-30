@@ -320,11 +320,27 @@
           h("button", { className: canceled ? "plain compact" : "warn compact", onclick: run(async () => {
             if (!canceled && !await confirm("取消這場活動？", `${event.title}\n會員會看到「活動已取消」。系統不會自動通知，請另外發訊息。`, "取消活動", true)) return;
             await save("setEvent", { eventId, field: "status", value: canceled ? "active" : "canceled" }, again);
-          }) }, canceled ? "恢復活動" : "取消活動")),
-        !detail.replies.length && !detail.attendance.length && h("div", { className: "setting" }, h("div", {}, h("strong", {}, "刪除活動"), h("div", { className: "small soft" }, "建錯時使用；有報名後就只能取消")), h("button", { className: "warn compact", onclick: run(async () => {
-          if (await confirm("刪除這場活動？", `${event.title}\n刪除後無法復原。`, "刪除", true)) await save("deleteEvent", { eventId }, eventsPage);
-        }) }, "刪除"))));
+          }) }, canceled ? "恢復活動" : "取消活動"))),
+      can("events") && removePanel(detail));
   };
+
+  /** 移除活動：有紀錄的要輸入活動名稱，避免誤刪。 */
+  function removePanel({ event, replies, attendance }) {
+    if (attendance.length && !data.admin.owner) return null;
+    const records = [replies.length && `${replies.length} 筆回覆`, attendance.length && `${attendance.length} 筆簽到`].filter(Boolean).join("、");
+    const remove = async () => save("deleteEvent", { eventId: event.event_id, withRecords: Boolean(records) }, eventsPage);
+    const ask = async () => {
+      if (!records) { if (await confirm("移除這場活動？", `${event.title}\n移除後無法復原。`, "移除", true)) await remove(); return; }
+      const typed = h("input", { required: true, autocomplete: "off", placeholder: event.title });
+      const close = dialog("移除這場活動？", h("form", { className: "stack", onsubmit: run(async () => {
+        if (typed.value.trim() !== event.title.trim()) throw new Error("活動名稱不一致，請再確認");
+        await remove();
+        close();
+      }) }, h("p", {}, `${records}會一起刪除，無法復原${attendance.length ? "，出席統計也會少算這一場" : ""}。需要留底的話，請先匯出名單。`),
+      h("label", {}, `請輸入活動名稱「${event.title}」`, typed), h("button", { className: "warn" }, "確定移除")));
+    };
+    return h("section", { className: "panel" }, h("div", { className: "setting" }, h("div", {}, h("strong", {}, "移除活動"), h("div", { className: "small soft" }, records ? `連同 ${records}一起刪除，無法復原` : "建錯或測試用的活動，可以整場刪除")), h("button", { className: "warn compact", onclick: run(ask) }, "移除活動")));
+  }
 
   /* ---------- 匯出 ---------- */
   function download(rows, name) {

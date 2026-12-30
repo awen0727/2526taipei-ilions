@@ -75,7 +75,7 @@ test("首次設定總管理者", async () => {
 });
 
 test("報名規則與統計", async () => {
-  const { call, event, today } = await setup();
+  const { call, event, today, env } = await setup();
   const eventId = await event(1);
   assert.match((await call("Ua", "rsvp", { eventId, going: true, adults: 1, children: 2, vegetarian: 1 })).message, /4 位/);
   assert.equal((await call("Ua", "rsvp", { eventId, going: true, vegetarian: 2 })).code, "INPUT");
@@ -87,6 +87,12 @@ test("報名規則與統計", async () => {
   assert.equal((await call("Ua", "rsvp", { eventId, going: false })).code, "CLOSED");
   assert.equal((await call("Uo", "deleteEvent", { eventId })).code, "INPUT");
   assert.ok((await call("Uo", "deleteEvent", { eventId: await event(2) })).ok);
+  const counts = () => env.DB.prepare("SELECT (SELECT COUNT(*) FROM registrations WHERE event_id = ?1) + (SELECT COUNT(*) FROM attendance WHERE event_id = ?1) + (SELECT COUNT(*) FROM events WHERE event_id = ?1) n").bind(eventId).first("n");
+  assert.ok(await counts() > 1);
+  await env.DB.prepare("INSERT INTO attendance (event_id, member_id, checkin_at, source) VALUES (?, 'C', '2026-01-01T10:00:00', 'QR')").bind(eventId).run();
+  assert.equal((await call("Ue", "deleteEvent", { eventId, withRecords: true })).code, "DENIED");
+  assert.ok((await call("Uo", "deleteEvent", { eventId, withRecords: true })).ok);
+  assert.equal(await counts(), 0);
   assert.equal((await call("Uo", "saveEvent", { title: "x", start_at: `${today()}T10:00`, link_url: "javascript:alert(1)" })).code, "INPUT");
 });
 

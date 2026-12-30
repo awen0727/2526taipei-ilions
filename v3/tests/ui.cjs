@@ -75,9 +75,21 @@ const steps = {
     await shot("event-form");
     await p.locator("dialog").getByRole("button", { name: "建立活動" }).click();
     await toast(p, "活動已建立");
-    await button(p, "刪除").click();
-    await p.locator("dialog").getByRole("button", { name: "刪除" }).click();
-    await toast(p, "已刪除");
+    await button(p, "移除活動").click();
+    await p.locator("dialog").getByRole("button", { name: "移除", exact: true }).click();
+    await toast(p, "活動已移除");
+    await p.getByRole("button", { name: /一月份例會/ }).first().click();
+    await p.locator(".names .chip.wait").first().click();
+    await button(p, "登記參加").click();
+    await toast(p, "報名完成");
+    await button(p, "移除活動").click();
+    await p.getByLabel(/請輸入活動名稱/).fill("別場");
+    await button(p, "確定移除").click();
+    await toast(p, "名稱不一致");
+    await shot("event-remove");
+    await p.getByLabel(/請輸入活動名稱/).fill("一月份例會");
+    await button(p, "確定移除").click();
+    await toast(p, "活動已移除");
   },
   async 會籍報表(p, shot) {
     await button(p, "管理").first().click();

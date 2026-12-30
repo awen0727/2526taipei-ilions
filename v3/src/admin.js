@@ -131,13 +131,19 @@ export async function setEvent(env, payload, admin) {
   return { message: `已${label}` };
 }
 
+/** 移除活動。已有紀錄時要帶 withRecords；有人簽到過的會影響出席統計，只有總管理者能移除。 */
 export async function deleteEvent(env, payload, admin) {
   const event = await requireEvent(env, payload.eventId);
-  const removed = await run(env, "DELETE FROM events WHERE event_id = ?1 AND NOT EXISTS (SELECT 1 FROM registrations WHERE event_id = ?1) AND NOT EXISTS (SELECT 1 FROM attendance WHERE event_id = ?1)", event.event_id);
-  if (!removed) fail("INPUT", "已有報名或簽到紀錄，只能取消活動");
-  await env.DB.batch(["forms", "answers"].map(table => stmt(env, `DELETE FROM ${table} WHERE event_id = ?`, event.event_id)));
-  await audit(env, admin.name, "刪除活動", event.title);
-  return { message: "活動已刪除" };
+  const count = await first(env, "SELECT (SELECT COUNT(*) FROM registrations WHERE event_id = ?1) replies, (SELECT COUNT(*) FROM attendance WHERE event_id = ?1) arrivals", event.event_id);
+  if (count.arrivals && !admin.owner) fail("DENIED", "這場活動已有簽到紀錄，只有總管理者可以移除");
+  if ((count.replies || count.arrivals) && payload.withRecords !== true) fail("INPUT", "這場活動已有報名或簽到紀錄，請重新整理後再移除");
+  await env.DB.batch([
+    ...["registrations", "attendance", "forms", "answers"].map(table => stmt(env, `DELETE FROM ${table} WHERE event_id = ?`, event.event_id)),
+    stmt(env, "DELETE FROM draws WHERE scope = ?", event.event_id), stmt(env, "DELETE FROM settings WHERE key = ?", `draw|${event.event_id}`),
+    stmt(env, "DELETE FROM events WHERE event_id = ?", event.event_id),
+    auditStmt(env, admin.name, "移除活動", `${event.title}（${event.start_at.slice(0, 10)}），回覆 ${count.replies} 筆、簽到 ${count.arrivals} 筆`)
+  ]);
+  return { message: "活動已移除" };
 }
 
 export async function saveMember(env, payload, admin) {
