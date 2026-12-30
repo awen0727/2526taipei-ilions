@@ -46,17 +46,38 @@
   const partyText = party => `共 ${party.total} 位${party.vegetarian ? `，其中 ${party.vegetarian} 位吃素` : ""}`;
 
   /** 人數加減器，會員端與管理端共用。 */
-  App.partyForm = start => {
+  App.partyForm = (start, questions = []) => {
     const value = { adults: 0, children: 0, vegetarian: 0, ...start };
     const guests = h("input", { maxLength: 200, value: value.guests || "", placeholder: "例如：林小姐、王小弟" });
     const guestRow = h("label", { style: "margin-top:14px" }, "同行者姓名（選填）", guests);
     const summary = h("p", { className: "answer" });
     const outputs = {};
+    const answers = Object.fromEntries(questions.map(question => [question.id, [...(start && start.answers && start.answers[question.id] || [])]]));
+    const extra = h("div", { className: "extra" });
+    let drawn = 0;
+    /** 登記項目：親友也要填的，依人數各列一格；已填的內容在增減人數時保留。 */
+    const drawExtra = total => {
+      if (drawn === total) return;
+      drawn = total;
+      extra.replaceChildren(...questions.map(question => {
+        const list = answers[question.id];
+        const count = question.each ? total : 1;
+        const field = i => {
+          const who = count === 1 ? "" : i ? `同行 ${i}` : "本人";
+          const props = { "aria-label": [question.name, who].filter(Boolean).join(" "), onchange: event => { list[i] = event.target.value; } };
+          const box = question.options.length ? h("select", props, h("option", { value: "" }, "請選擇"), question.options.map(option => h("option", { value: option, selected: option === list[i] }, option)))
+            : h("input", { ...props, maxLength: 100, value: list[i] || "", placeholder: "沒有就留白" });
+          return h("div", { className: "answerrow" }, who && h("span", {}, who), box);
+        };
+        return h("fieldset", {}, h("legend", {}, question.name), Array.from({ length: count }, (_, i) => field(i)));
+      }));
+    };
     const refresh = () => {
       if (navigator.vibrate && outputs.adults && outputs.adults.isConnected) navigator.vibrate(8);
       const total = 1 + value.adults + value.children;
       value.vegetarian = Math.min(value.vegetarian, total);
       guestRow.hidden = total === 1;
+      drawExtra(total);
       Object.keys(outputs).forEach(key => { outputs[key].textContent = value[key]; });
       summary.textContent = partyText({ total, vegetarian: value.vegetarian });
     };
@@ -68,9 +89,18 @@
         h("button", { type: "button", className: "plain", "aria-label": `增加${label}`, onclick: change(1) }, "+")));
     };
     const node = h("div", {}, h("div", { className: "stepper" }, "本人", h("span", {}, "1 位")),
-      stepper("adults", "攜伴大人"), stepper("children", "小孩"), stepper("vegetarian", "其中吃素"), guestRow, h("div", { style: "margin-top:16px" }, summary));
+      stepper("adults", "攜伴大人"), stepper("children", "小孩"), stepper("vegetarian", "其中吃素"), guestRow, extra, h("div", { style: "margin-top:16px" }, summary));
     refresh();
-    return { node, read: () => ({ going: true, adults: value.adults, children: value.children, vegetarian: value.vegetarian, guests: guests.value }) };
+    const total = () => 1 + value.adults + value.children;
+    const unfilled = () => questions.find(question => question.options.length && Array.from({ length: question.each ? total() : 1 }, (_, i) => answers[question.id][i]).some(answer => !question.options.includes(answer)));
+    const clean = question => Array.from({ length: question.each ? total() : 1 }, (_, i) => { const answer = answers[question.id][i] || ""; return !question.options.length || question.options.includes(answer) ? answer : ""; });
+    return { node, unfilled, read: () => ({ going: true, ...(questions.length ? { answers: Object.fromEntries(questions.map(question => [question.id, clean(question)])) } : {}), adults: value.adults, children: value.children, vegetarian: value.vegetarian, guests: guests.value }) };
+  };
+
+  /** 已填的登記項目，會員端與管理端共用。 */
+  App.answerList = (questions, answers) => {
+    const rows = questions.map(question => [question.name, (answers[question.id] || []).filter(Boolean).join("、")]).filter(([, value]) => value);
+    return rows.length > 0 && h("dl", { className: "facts" }, rows.map(([name, value]) => [h("dt", {}, name), h("dd", {}, value)]));
   };
 
   const adminButton = home => home.admin && h("button", { className: "ghost compact", onclick: run(() => App.go("admin")) }, "管理後台");
@@ -85,10 +115,10 @@
   }
 
   function chooseParty(event, home) {
-    const form = App.partyForm(event.reply && event.reply.going ? event.reply : null);
+    const form = App.partyForm(event.reply && event.reply.going ? event.reply : null, event.questions);
     const box = document.querySelector(".rsvp");
     box.classList.remove("float");
-    box.replaceChildren(h("h2", {}, "幾位一起來？"), form.node, h("div", { className: "row", style: "margin-top:14px" }, h("button", { className: "wide", onclick: run(() => reply(event, form.read())) }, "確認報名"), h("button", { className: "quiet", onclick: () => drawHome(home, event.event_id) }, "先不要")));
+    box.replaceChildren(h("h2", {}, "幾位一起來？"), form.node, h("div", { className: "row", style: "margin-top:14px" }, h("button", { className: "wide", onclick: run(async () => { const gap = form.unfilled(); if (gap) throw new Error(`請選擇「${gap.name}」`); await reply(event, form.read()); }) }, "確認報名"), h("button", { className: "quiet", onclick: () => drawHome(home, event.event_id) }, "先不要")));
     box.scrollIntoView({ block: "center" });
   }
 
@@ -122,8 +152,10 @@
     if (event.attended_at) return h("section", { className: "rsvp" }, pass(answer && answer.going ? answer.total : 1, "已簽到", `${time.clock(event.attended_at)} 到場`));
     if (answer && answer.going) {
       return h("section", { className: "rsvp" }, pass(answer.total, "期待與您見面", [answer.total > 1 ? `含同行 ${answer.total - 1} 位` : "您本人出席", answer.vegetarian && `${answer.vegetarian} 位吃素`].filter(Boolean).join("，")),
+        answer.missing.length > 0 && open && h("div", { className: "answer no stack" }, h("strong", {}, `還沒選：${answer.missing.join("、")}`), h("div", {}, h("button", { className: "compact", onclick: () => chooseParty(event, home) }, "現在填寫"))),
+        App.answerList(event.questions, answer.answers),
         event.checkin_open && h("p", {}, "到現場後，用 LINE 掃描 QR Code 簽到。"),
-        open ? h("div", { className: "row" }, h("button", { className: "plain compact", onclick: () => chooseParty(event, home) }, "修改人數"), h("button", { className: "quiet compact", onclick: decline }, "改為不克出席")) : until);
+        open ? h("div", { className: "row" }, h("button", { className: "plain compact", onclick: () => chooseParty(event, home) }, event.questions.length ? "修改報名" : "修改人數"), h("button", { className: "quiet compact", onclick: decline }, "改為不克出席")) : until);
     }
     if (!open) return h("section", { className: "rsvp" }, answer && h("strong", {}, "您已回覆不克出席"), until);
     if (answer) return h("section", { className: "rsvp" }, h("p", {}, h("strong", {}, "已收到，這次不克出席。"), "改變心意隨時可以再回覆。"), join);

@@ -16,6 +16,10 @@
 
 年度為 7/1 到隔年 6/30。管理權限預設到年度結束，出席報表按年度統計。系統不使用職位，會員一律稱獅友；資料庫的 `roles` 表和 `people` 檢視是早期版本留下的，程式不再讀寫。
 
+## 活動登記項目
+
+餐點、尺寸、小活動等題目存在 `forms`，會員的答案存在 `answers`。這兩張表由 `src/form.js` 在啟動時自動建立，不必另外執行 SQL。
+
 ## 第一次上線
 
 1. `npx wrangler d1 create ilions-hub`，把得到的 `database_id` 填進 `wrangler.jsonc`。

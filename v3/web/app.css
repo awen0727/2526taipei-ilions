@@ -275,3 +275,7 @@ dialog .head { display: flex; justify-content: space-between; align-items: flex-
 @media (prefers-reduced-motion: reduce) { .drum .won { animation: none; } }
 
 .draw .go:hover:not(:disabled) { background: #ffe34d; }
+.extra fieldset { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; padding: 12px 0 0; display: grid; gap: 8px; } .extra legend { font-weight: 700; padding: 0; float: left; }
+.answerrow { display: flex; gap: 12px; align-items: center; clear: both; } .answerrow span { flex: none; width: 4em; } .answerrow select, .answerrow input { flex: 1; min-width: 0; }
+.question { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; gap: 10px; }
+.tally { align-items: center; } .tally dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; } .tally .chip.bad { color: var(--bad); border-color: currentColor; }

@@ -1,22 +1,23 @@
 import { all, audit, auditStmt, birthday, byName, dateOnly, fail, first, fullName, id, localTime, now, phone, run, shift, stmt, taipei, termEnd, termOf, text, today } from "./util.js";
 import { PERMS, can, checkinToken, liffUrl } from "./auth.js";
 import { eventView, memberView, party, partyText, recordAttendance, requireEvent, requireMemberRow, resolveApplication, saveReply, totals } from "./core.js";
+import { allQuestions, cleanQuestions, questionsOf, readAnswers, saveQuestions, tally } from "./form.js";
 import { quota, syncMenus } from "./line.js";
 
 const SETTINGS = ["contact_name", "contact_phone", "welcome", "auto_remind", "birthday_private", "show_names"];
 
 export async function adminData(env, _payload, admin) {
   const full = can(admin, "members");
-  const [events, sums, counts, members] = await Promise.all([
+  const [events, sums, counts, members, forms] = await Promise.all([
     all(env, "SELECT * FROM events ORDER BY start_at"), totals(env),
     all(env, "SELECT event_id, COUNT(*) n FROM attendance GROUP BY event_id"),
-    all(env, "SELECT * FROM members")
+    all(env, "SELECT * FROM members"), allQuestions(env)
   ]);
   const attended = Object.fromEntries(counts.map(row => [row.event_id, row.n]));
   const data = {
     admin: { name: admin.name, owner: Boolean(admin.owner), perms: admin.owner ? Object.keys(PERMS) : admin.perms.split(",").filter(Boolean), expires_on: admin.expires_on, notify: admin.notify },
     appUrl: liffUrl(env), permNames: PERMS, term: termOf(),
-    events: events.map(event => ({ ...eventView(event), totals: sums[event.event_id], attended: attended[event.event_id] || 0 })),
+    events: events.map(event => ({ ...eventView(event), questions: forms[event.event_id] || [], totals: sums[event.event_id], attended: attended[event.event_id] || 0 })),
     members: members.sort(byName).map(row => ({ ...memberView(row), active: Boolean(row.active), bound: Boolean(row.line_user_id), ...(full ? { phone: row.phone, birthday: row.birthday, greet: Boolean(row.greet), line_name: row.line_name } : {}) })),
     applications: full ? await all(env, "SELECT application_id, line_name, name, phone, created_at FROM applications WHERE status = 'pending' ORDER BY created_at") : [],
     lineGroups: can(admin, "events") ? await all(env, "SELECT group_id, name, status FROM line_groups ORDER BY name") : []
@@ -31,14 +32,16 @@ export async function adminData(env, _payload, admin) {
 
 export async function eventDetail(env, payload) {
   const event = await requireEvent(env, payload.eventId);
-  const [sum, replies, attendance] = await Promise.all([
-    totals(env, event.event_id),
+  const questions = await questionsOf(env, event.event_id);
+  const [sum, stats, filled, replies, attendance] = await Promise.all([
+    totals(env, event.event_id), tally(env, event.event_id, questions), all(env, "SELECT member_id, answers FROM answers WHERE event_id = ?", event.event_id),
     all(env, "SELECT * FROM registrations WHERE event_id = ?", event.event_id),
     all(env, "SELECT * FROM attendance WHERE event_id = ?", event.event_id)
   ]);
+  const answers = Object.fromEntries(filled.map(row => [row.member_id, JSON.parse(row.answers)]));
   return {
-    event: eventView(event), totals: sum,
-    replies: replies.map(row => ({ ...party(row), member_id: row.member_id, by: row.recorded_by, at: row.updated_at })),
+    event: { ...eventView(event), questions }, totals: sum, tally: stats,
+    replies: replies.map(row => ({ ...party(row), answers: readAnswers(questions, answers[row.member_id], party(row).total), member_id: row.member_id, by: row.recorded_by, at: row.updated_at })),
     attendance: attendance.map(row => ({ member_id: row.member_id, at: row.checkin_at, source: row.source, by: row.recorded_by }))
   };
 }
@@ -101,12 +104,14 @@ export async function saveEvent(env, payload, admin) {
     reg_deadline: payload.reg_deadline ? localTime(payload.reg_deadline, "回覆截止時間") : shift(startAt, -90)
   };
   if (values.reg_deadline > startAt) fail("INPUT", "回覆截止時間不能晚於活動時間");
+  const questions = payload.questions === undefined ? null : cleanQuestions(payload.questions); // 先檢查，內容有誤就整筆不存
   const keys = Object.keys(values);
   const eventId = payload.eventId || id("EV");
   if (payload.eventId) {
     await requireEvent(env, eventId);
     await run(env, `UPDATE events SET ${keys.map(key => `${key} = ?`).join(", ")} WHERE event_id = ?`, ...Object.values(values), eventId);
   } else await run(env, `INSERT INTO events (${keys.join(", ")}, event_id, created_at) VALUES (${keys.map(() => "?").join(", ")}, ?, ?)`, ...Object.values(values), eventId, now());
+  if (questions) await saveQuestions(env, eventId, questions);
   await audit(env, admin.name, payload.eventId ? "修改活動" : "建立活動", values.title);
   return { eventId, message: payload.eventId ? "活動已更新" : "活動已建立" };
 }
@@ -126,6 +131,7 @@ export async function deleteEvent(env, payload, admin) {
   const event = await requireEvent(env, payload.eventId);
   const removed = await run(env, "DELETE FROM events WHERE event_id = ?1 AND NOT EXISTS (SELECT 1 FROM registrations WHERE event_id = ?1) AND NOT EXISTS (SELECT 1 FROM attendance WHERE event_id = ?1)", event.event_id);
   if (!removed) fail("INPUT", "已有報名或簽到紀錄，只能取消活動");
+  await env.DB.batch(["forms", "answers"].map(table => stmt(env, `DELETE FROM ${table} WHERE event_id = ?`, event.event_id)));
   await audit(env, admin.name, "刪除活動", event.title);
   return { message: "活動已刪除" };
 }
@@ -159,6 +165,20 @@ export async function unbind(env, payload, admin) {
   await run(env, "UPDATE members SET line_user_id = NULL, line_name = '', updated_at = ? WHERE member_id = ?", now(), member.member_id);
   await audit(env, admin.name, "解除綁定", `${fullName(member)}`);
   return { message: "已解除 LINE 綁定" };
+}
+
+/** 移除會員：沒有任何紀錄的直接刪除；有報名或出席的改列離會，歷年統計才不會變。 */
+export async function removeMember(env, payload, admin) {
+  const member = await requireMemberRow(env, payload.memberId);
+  const key = member.member_id;
+  const used = await first(env, "SELECT 1 FROM registrations WHERE member_id = ?1 UNION ALL SELECT 1 FROM attendance WHERE member_id = ?1 LIMIT 1", key);
+  if (used && !member.active) fail("INPUT", "這位已列為離會；因為有活動紀錄，資料會保留");
+  await env.DB.batch([
+    stmt(env, "UPDATE invites SET status = 'replaced' WHERE member_id = ? AND status = 'active'", key),
+    ...(used ? [stmt(env, "UPDATE members SET active = 0, updated_at = ? WHERE member_id = ?", now(), key)] : [stmt(env, "DELETE FROM roles WHERE member_id = ?", key), stmt(env, "DELETE FROM members WHERE member_id = ?", key)]),
+    auditStmt(env, admin.name, "移除會員", `${fullName(member)}${used ? "（改列離會）" : "（已刪除）"}`)
+  ]);
+  return { message: used ? `${member.name} 已改列離會，過去的紀錄保留` : `已移除 ${member.name}` };
 }
 
 const inviteCode = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "").slice(0, 48);

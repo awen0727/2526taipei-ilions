@@ -20,7 +20,7 @@ test("權限矩陣", async () => {
   const eventId = await event(0);
   const allow = {
     rsvpFor: ["Ue", "Us"], manualCheckin: ["Ue", "Us"], undoCheckin: ["Ue", "Us"], display: ["Ue", "Us"], drawState: ["Ue", "Us"], drawSave: ["Ue", "Us"], draw: ["Ue", "Us"], drawAbsent: ["Ue", "Us"], drawReset: ["Ue", "Us"], saveEvent: ["Ue"], setEvent: ["Ue"], deleteEvent: ["Ue"], pushEvent: ["Ue"], pushPreview: ["Ue"], report: ["Ue", "Um"],
-    saveMember: ["Um"], setActive: ["Um"], unbind: ["Um"], inviteMember: ["Um"], inviteBatch: ["Um"], lineCheck: [], connectBot: [], resolveApplication: ["Um"], importRoster: ["Um"], inviteAdmin: [], saveAdmin: [], removeAdmin: [], setGroup: [], saveSettings: [], auditLog: [], lineStatus: ["Ue"], installMenus: [], importOld: []
+    saveMember: ["Um"], setActive: ["Um"], unbind: ["Um"], removeMember: ["Um"], inviteMember: ["Um"], inviteBatch: ["Um"], lineCheck: [], connectBot: [], resolveApplication: ["Um"], importRoster: ["Um"], inviteAdmin: [], saveAdmin: [], removeAdmin: [], setGroup: [], saveSettings: [], auditLog: [], lineStatus: ["Ue"], installMenus: [], importOld: []
   };
   for (const [action, users] of Object.entries(allow)) {
     for (const user of ["Ue", "Um", "Us"]) assert.equal((await call(user, action, { eventId: action === "deleteEvent" ? "none" : eventId })).code === "DENIED", !users.includes(user), `${user} ${action}`);
@@ -200,4 +200,41 @@ test("出席報表依年度切開；稱呼一律獅友", async () => {
   const old = await report(env, { term });
   assert.deepEqual(old.members.map(row => [row.member_id, row.marks[0].state]), [["A", 2], ["B", 0], ["C", 0]]);
   assert.equal((await report(env, { term: term + 1 })).events.length, 0);
+});
+
+test("移除會員：沒紀錄的刪除，有紀錄的改列離會", async () => {
+  const { call, event, rows } = await setup();
+  const eventId = await event(1);
+  await call("Ua", "rsvp", { eventId, going: true });
+  const { url } = await call("Um", "inviteMember", { memberId: "B" });
+  assert.match((await call("Um", "removeMember", { memberId: "A" })).message, /改列離會/);
+  assert.match((await call("Um", "removeMember", { memberId: "B" })).message, /已移除/);
+  assert.deepEqual(await rows("SELECT member_id, active FROM members ORDER BY member_id"), [{ member_id: "A", active: 0 }, { member_id: "C", active: 1 }]);
+  assert.equal((await call("Ux", "invitePeek", { code: new URL(url).searchParams.get("i") })).code, "INVITE");
+  assert.equal((await call("Um", "removeMember", { memberId: "A" })).code, "INPUT");
+  assert.equal((await call("Ua", "home")).member, null);
+});
+
+test("登記項目：依人數填寫、統計、改人數與改選項都不出錯", async () => {
+  const { call, event, rows } = await setup();
+  const ask = (name, options, each) => ({ name, options, each });
+  for (const bad of [[ask("", ["a", "b"])], [ask("餐點", ["牛"])], Array(9).fill(ask("x", []))]) assert.equal((await call("Uo", "saveEvent", { title: "x", start_at: "2099-01-01T18:00", questions: bad })).code, "INPUT");
+  assert.equal((await rows("SELECT * FROM events")).length, 0); // 項目有誤時不會留下半套活動
+  const eventId = await event(1, { questions: [ask("餐點", ["牛", "魚"], true), ask("備註", [], false)] });
+  const mine = async () => (await call("Ua", "home")).upcoming[0];
+  const [meal, memo] = (await mine()).questions.map(row => row.id);
+  assert.equal((await call("Ua", "rsvp", { eventId, going: true, answers: { [meal]: ["羊"] } })).code, "INPUT");
+  await call("Ua", "rsvp", { eventId, going: true, adults: 2, answers: { [meal]: ["牛", "魚"], [memo]: ["不吃辣", "多的"] } });
+  assert.deepEqual((await mine()).reply.answers, { [meal]: ["牛", "魚", ""], [memo]: ["不吃辣"] });
+  assert.deepEqual((await mine()).reply.missing, ["餐點"]);
+  await call("Us", "rsvpFor", { eventId, memberId: "C", going: true, answers: { [meal]: ["牛"] } });
+  const detail = await call("Ue", "eventDetail", { eventId });
+  assert.deepEqual(detail.tally.map(row => [row.name, row.free, row.blank, row.groups.map(group => [group.value, group.count, group.names])]), [["餐點", false, 1, [["牛", 2, ["A君", "C君"]], ["魚", 1, ["A君"]]]], ["備註", true, 1, [["不吃辣", 1, ["A君"]]]]]);
+  await call("Ua", "rsvp", { eventId, going: true, adults: 1 }); // 在 LINE 改人數不帶答案
+  assert.deepEqual((await mine()).reply.answers[meal], ["牛", "魚"]);
+  const saved = (await call("Uo", "adminData")).events[0];
+  await call("Uo", "saveEvent", { ...saved, eventId, questions: [{ id: meal, name: "主菜", options: ["牛", "雞"], each: false }] });
+  assert.deepEqual((await mine()).reply.answers, { [meal]: ["牛"] });
+  await call("Ua", "rsvp", { eventId, going: false });
+  assert.deepEqual(await rows("SELECT member_id FROM answers"), [{ member_id: "C" }]);
 });

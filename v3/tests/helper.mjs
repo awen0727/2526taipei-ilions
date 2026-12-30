@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { getPlatformProxy } from "wrangler";
+import { FORM_TABLES } from "../src/form.js";
 import worker from "../src/index.js";
 import { clock, taipei, today } from "../src/util.js";
 
 const proxy = await getPlatformProxy({ persist: false });
 export const mf = { dispose: () => proxy.dispose(), getD1Database: () => proxy.env.DB };
-const schema = fs.readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8").split(";").map(part => part.trim()).filter(Boolean);
-const TABLES = [...schema.join("\n").matchAll(/CREATE TABLE (\w+)/g)].map(match => match[1]);
+const schema = fs.readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8").split(";").map(part => part.trim()).filter(Boolean).concat(FORM_TABLES);
+const TABLES = [...schema.join("\n").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(\w+)/g)].map(match => match[1]);
 
 /** 真正的 D1（本機模擬器）＋假的 LINE 伺服器。 */
 export async function setup() {

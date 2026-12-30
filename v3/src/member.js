@@ -1,6 +1,7 @@
 import { all, audit, fail, first, fullName, honor, id, now, phone, run, setting, stmt, taipei, text, today } from "./util.js";
 import { adminOf, memberOf, readCheckinToken, requireMember } from "./auth.js";
 import { bindMember, checkinOpen, eventView, memberReply, memberView, party, partyText, recordAttendance, replyOf, requireEvent, requireMemberRow } from "./core.js";
+import { allQuestions, missing, readAnswers } from "./form.js";
 import { notifyAdmins } from "./line.js";
 
 export async function home(env, _payload, userId) {
@@ -10,6 +11,13 @@ export async function home(env, _payload, userId) {
   const rows = await all(env, `SELECT e.*, r.going, r.adults, r.children, r.vegetarian, r.guests, a.checkin_at FROM events e
     LEFT JOIN registrations r ON r.event_id = e.event_id AND r.member_id = ?1 LEFT JOIN attendance a ON a.event_id = e.event_id AND a.member_id = ?1 ORDER BY e.start_at`, member.member_id);
   const events = rows.map(({ going, adults, children, vegetarian, guests, checkin_at: at, ...event }) => ({ ...eventView(event), reply: going == null ? null : party({ going, adults, children, vegetarian, guests }), attended_at: at || "" }));
+  const [forms, filled] = await Promise.all([allQuestions(env), all(env, "SELECT event_id, answers FROM answers WHERE member_id = ?", member.member_id)]);
+  events.filter(event => !event.past).forEach(event => {
+    event.questions = forms[event.event_id] || [];
+    if (!event.reply?.going) return;
+    event.reply.answers = readAnswers(event.questions, JSON.parse(filled.find(row => row.event_id === event.event_id)?.answers || "{}"), event.reply.total);
+    event.reply.missing = missing(event.questions, event.reply.answers);
+  });
   const month = String(Number(today().slice(5, 7)));
   const [crowd, birthdays, [last]] = await Promise.all([
     all(env, `SELECT r.event_id, m.member_id, m.name FROM registrations r JOIN members m USING (member_id) JOIN events e USING (event_id) WHERE r.going = 1 AND m.active = 1 AND e.start_at >= ? ORDER BY r.updated_at`, today()),

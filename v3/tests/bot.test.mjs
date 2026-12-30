@@ -173,3 +173,14 @@ test("群組：活動當天的提醒文字", async () => {
   assert.match((await say("Ua", "早安", "G")).text, /各位獅友，今天的活動別忘了/);
   assert.doesNotMatch((await say("Ua", "早安", "G")).text, /各位獅友/);
 });
+
+test("有登記項目時，報名完成會提醒到網頁填寫；訂餐人數附統計", async () => {
+  const { call, tap, say, event } = await setup();
+  const eventId = await event(1, { questions: [{ name: "餐點", options: ["牛", "魚"], each: true }, { name: "備註", options: [] }] });
+  await tap("Ua", `yes|${eventId}`);
+  assert.match((await tap("Ua", `set|${eventId}|only|0`)).text, /還要請您選：餐點.*填寫登記項目/s);
+  const [question] = (await call("Ua", "home")).upcoming[0].questions;
+  await call("Ua", "rsvp", { eventId, going: true, answers: { [question.id]: ["魚"] } });
+  assert.doesNotMatch((await tap("Ua", `set|${eventId}|only|0`)).text, /還要請您選/);
+  assert.match((await say("Ue", "訂餐人數")).text, /餐點：魚 1/);
+});

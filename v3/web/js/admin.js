@@ -97,7 +97,7 @@
     const days = App.daysTo(event.start_at);
     frame("home", h("section", { className: "stack" }, h("div", { className: "row between end" },
       h("div", {}, h("p", { className: "soft num" }, days ? `下一場，還有 ${days} 天` : "就是今天"), h("h1", { className: "title" }, event.title), h("p", { className: "num" }, [time.full(event.start_at), event.location].filter(Boolean).join("　"))),
-      h("div", { className: "row" }, eventActions(event, people, detail.totals), h("button", { className: "plain compact", onclick: run(() => App.go("adminEvent", event.event_id)) }, "活動設定"))),
+      h("div", { className: "row" }, eventActions(event, people, detail), h("button", { className: "plain compact", onclick: run(() => App.go("adminEvent", event.event_id)) }, "活動設定"))),
     wall(event, people, detail, again)), todoList());
   }
 
@@ -107,14 +107,14 @@
     return data.members.filter(member => member.active || arrivals[member.member_id]).map(member => ({ ...member, reply: replies[member.member_id], arrival: arrivals[member.member_id] }));
   };
 
-  function eventActions(event, people, totals) {
+  function eventActions(event, people, { totals, tally }) {
     const silent = people.filter(person => !person.reply);
     const live = event.status !== "canceled" && !event.past;
     return [
       live && can("events", "onsite") && h("button", { className: event.today ? "compact" : "plain compact", onclick: run(() => App.go("display", event.event_id)) }, "簽到 QR Code"),
       event.status !== "canceled" && can("events", "onsite") && h("button", { className: "plain compact", onclick: run(() => App.go("draw", event.event_id)) }, "抽獎"),
       live && can("events") && event.reg_open && silent.length > 0 && h("button", { className: event.today ? "plain compact" : "compact", onclick: () => shareDialog(event, `${inviteText(event)}\n\n還沒回覆的獅友，請撥空回覆：\n${silent.map(person => person.name).join("、")}`) }, `提醒 ${silent.length} 位未回覆`),
-      h("button", { className: "plain compact", onclick: () => exportEvent(event, totals, people) }, event.past ? "匯出名單" : "訂餐名單")
+      h("button", { className: "plain compact", onclick: () => exportEvent(event, totals, people, tally) }, event.past ? "匯出名單" : "訂餐名單")
     ];
   }
 
@@ -122,7 +122,7 @@
   const STATES = { here: "已簽到", yes: "會參加", wait: "未回覆", no: "不克出席" };
 
   /** 名單牆：全部會員一次攤開，顏色就是狀態，點名字即可處理。 */
-  function wall(event, people, { totals }, back) {
+  function wall(event, people, { totals, tally }, back) {
     const chips = people.map(person => { const chip = h("button", { className: `chip ${stateOf(person)}`, title: `${label(person)}・${STATES[stateOf(person)]}`, onclick: () => personDialog(event, person, back) }, person.name, person.reply && person.reply.total > 1 && h("small", { className: "num" }, `+${person.reply.total - 1}`)); return [person, chip]; });
     let only = "";
     const input = h("input", { type: "search", placeholder: "找姓名", "aria-label": "找姓名", oninput: () => draw() });
@@ -135,7 +135,17 @@
     };
     return h("div", { className: "stack" }, h("div", { className: "keys" }, keys, input),
       h("p", { className: "eat num" }, [["訂餐", totals.total], ["會員", totals.members], ["攜伴大人", totals.adults], ["小孩", totals.children], ["吃素", totals.vegetarian]].map(([name, count]) => h("span", {}, name, " ", h("b", {}, count)))),
+      tally.length > 0 && tallyPanel(tally),
       h("div", { className: "wall names" }, chips.map(([, chip]) => chip)));
+  }
+
+  /** 登記項目統計，點選項看是哪些人。 */
+  function tallyPanel(tally) {
+    const names = (title, list) => dialog(title, h("p", {}, list.join("、") || "目前沒有"));
+    return h("dl", { className: "facts tally" }, tally.map(row => [h("dt", {}, row.name), h("dd", {},
+      row.free ? h("button", { className: "chip", onclick: () => dialog(row.name, h("ul", { className: "list" }, row.groups.length ? row.groups.map(group => h("li", {}, h("strong", {}, group.names.join("、")), h("span", {}, group.value))) : h("li", { className: "none" }, "還沒有人填"))) }, `${row.groups.reduce((sum, group) => sum + group.count, 0)} 筆，看內容`)
+        : [row.groups.map(group => h("button", { className: "chip", onclick: () => names(`${row.name}：${group.value} ${group.count} 份`, group.names) }, `${group.value} `, h("b", { className: "num" }, group.count))),
+          row.blank > 0 && h("button", { className: "chip bad", onclick: () => names(`${row.name}：${row.blank} 份未填`, row.waiting) }, `未填 ${row.blank}`)])]));
   }
 
   const rights = event => {
@@ -147,12 +157,13 @@
     const allow = rights(event);
     const { reply, arrival } = person;
     const act = (action, extra) => run(async () => { await save(action, { eventId: event.event_id, memberId: person.member_id, ...extra }, async () => { close(); await back(); }); });
-    const form = allow.reply && !arrival && App.partyForm(reply && reply.going ? reply : null);
+    const form = allow.reply && !arrival && App.partyForm(reply && reply.going ? reply : null, event.questions);
     const answer = !reply ? "還沒回覆" : reply.going ? `報名共 ${reply.total} 位${reply.vegetarian ? `，${reply.vegetarian} 位吃素` : ""}${reply.guests ? `；同行：${reply.guests}` : ""}` : "已回覆不克出席";
     const close = dialog(label(person),
       h("p", {}, h("strong", { className: "num" }, arrival ? `${time.clock(arrival.at)} 已簽到` : answer)),
+      !form && reply && reply.going && App.answerList(event.questions, reply.answers),
       allow.checkin && !arrival && h("button", { className: "wide", onclick: act("manualCheckin") }, event.past ? "補登出席" : "協助簽到"),
-      form && [form.node, h("div", { className: "row" }, h("button", { className: allow.checkin ? "plain" : "", onclick: run(async () => { await save("rsvpFor", { eventId: event.event_id, memberId: person.member_id, ...form.read() }, async () => { close(); await back(); }); }) }, reply && reply.going ? "更新人數" : "登記參加"),
+      form && [form.node, h("div", { className: "row" }, h("button", { className: allow.checkin ? "plain" : "", onclick: run(async () => { await save("rsvpFor", { eventId: event.event_id, memberId: person.member_id, ...form.read() }, async () => { close(); await back(); }); }) }, reply && reply.going ? (event.questions.length ? "更新報名" : "更新人數") : "登記參加"),
         !(reply && !reply.going) && h("button", { className: "plain", onclick: act("rsvpFor", { going: false }) }, "登記不克出席"))],
       arrival && allow.checkin && h("button", { className: "warn", onclick: run(async () => { if (await confirm("撤銷簽到？", label(person), "撤銷簽到", true)) await save("undoCheckin", { eventId: event.event_id, memberId: person.member_id }, async () => { close(); await back(); }); }) }, "撤銷簽到"));
   }
@@ -198,8 +209,9 @@
       fee: area("fee", "例如：會員免費，攜伴每位 1,000 元"), dress: area("dress", "例如：獅子背心"), parking: area("parking", "例如：地下停車場，可折抵 3 小時"), note: area("note", "其他要讓會員知道的事"),
       link_url: h("input", { type: "url", maxLength: 500, value: editing ? value.link_url : "", placeholder: "https:// 開頭的相簿或雲端連結" })
     };
+    const questions = questionEditor(value.questions || [], !editing);
     const close = dialog(editing ? "修改活動" : "建立活動", h("form", { className: "stack", onsubmit: run(async () => {
-      const result = await api("saveEvent", { ...Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])), eventId: editing ? value.event_id : undefined });
+      const result = await api("saveEvent", { ...Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])), questions: questions.read(), eventId: editing ? value.event_id : undefined });
       await reload();
       close();
       await App.go("adminEvent", result.eventId);
@@ -207,8 +219,35 @@
     }) },
     h("label", {}, "活動名稱", fields.title), h("div", { className: "fields" }, h("label", {}, "活動時間", fields.start_at), h("label", {}, "回覆截止", fields.reg_deadline, h("span", { className: "hint" }, "不填則為活動前 90 分鐘"))),
     h("label", {}, "地點", fields.location), h("label", {}, "地址", fields.address),
+    questions.node,
     h("p", { className: "small soft" }, "以下選填。會員在 LINE 問「費用」「停車」「服裝」時，機器人會用這些內容回答。"),
     h("label", {}, "費用", fields.fee), h("label", {}, "服裝", fields.dress), h("label", {}, "停車", fields.parking), h("label", {}, "說明", fields.note), h("label", {}, "照片或資料連結", fields.link_url), h("button", {}, editing ? "儲存修改" : "建立活動")));
+  }
+
+  const PRESETS = [["餐點", "牛肉、雞肉、魚、素食", true], ["衣服尺寸", "XS、S、M、L、XL、2XL、3XL", true], ["DIY 活動", "", false], ["其他備註", "", false]];
+  /** 登記項目編輯器。copy 時換新編號，兩場活動的答案才不會混在一起。 */
+  function questionEditor(start, copy) {
+    const rows = [];
+    const list = h("div", { className: "stack" });
+    const add = ({ id, name = "", options = [], each = false }, focus) => {
+      const row = {
+        id: copy ? undefined : id, name: h("input", { maxLength: 30, value: name, placeholder: "例如：餐點", "aria-label": "項目名稱" }),
+        options: h("input", { maxLength: 640, value: options.join("、"), placeholder: "例如：牛肉、魚、素食", "aria-label": "選項" }), each: h("input", { type: "checkbox", checked: each })
+      };
+      row.node = h("div", { className: "question stack" }, h("div", { className: "row between" }, h("strong", {}, "登記項目"), h("button", { type: "button", className: "quiet compact", onclick: () => { rows.splice(rows.indexOf(row), 1); row.node.remove(); } }, "移除項目")),
+        h("div", { className: "fields" }, h("label", {}, "項目名稱", row.name), h("label", {}, "選項", row.options, h("span", { className: "hint" }, "用頓號分開；留白就讓會員自己寫"))),
+        h("label", { className: "check" }, row.each, "同行親友也要各填一份"));
+      rows.push(row);
+      list.append(row.node);
+      if (focus) (name ? row.options : row.name).focus();
+    };
+    start.forEach(question => add(question));
+    const node = h("section", { className: "stack" }, h("div", {}, h("strong", {}, "報名時要登記的項目（選填）"), h("p", { className: "small soft" }, "例如餐點、衣服尺寸、想參加的小活動。會員報名時一起填，後台會自動統計。")), list,
+      h("div", { className: "row" }, [...PRESETS, ["", "", false]].map(([name, options, each]) => h("button", { type: "button", className: "plain compact", onclick: () => {
+        if (rows.length >= 8) return toast("登記項目最多 8 項", true);
+        return add({ name, options: options ? options.split("、") : [], each }, true);
+      } }, name ? `＋${name}` : "＋自訂"))));
+    return { node, read: () => rows.map(row => ({ id: row.id, name: row.name.value, options: row.options.value.split(/[、,，;；\n]/).map(option => option.trim()).filter(Boolean), each: row.each.checked })) };
   }
 
   function inviteText(event) {
@@ -249,7 +288,7 @@
   App.views.adminEvent = async eventId => {
     if (!data) await reload();
     const detail = await api("eventDetail", { eventId });
-    const { event, totals } = detail;
+    const { event } = detail;
     const again = () => App.views.adminEvent(eventId);
     const people = peopleOf(detail);
     const canceled = event.status === "canceled";
@@ -262,7 +301,7 @@
       h("section", { className: "stack" }, h("div", {}, h("button", { className: "quiet", onclick: run(async () => { await reload(); eventsPage(); }) }, "← 所有活動")),
         h("div", { className: "row between" }, h("div", {}, h("h1", { className: "title" }, event.title), h("p", { className: "num" }, [time.full(event.start_at), event.location].filter(Boolean).join("　"))), canceled && h("span", { className: "tag bad" }, "已取消")),
         h("div", { className: "row" },
-          eventActions(event, people, totals), !canceled && !event.past && can("events") && h("button", { className: "plain compact", onclick: () => shareDialog(event) }, "發送通知"),
+          eventActions(event, people, detail), !canceled && !event.past && can("events") && h("button", { className: "plain compact", onclick: () => shareDialog(event) }, "發送通知"),
           can("events") && h("button", { className: "quiet compact", onclick: () => eventForm(event) }, "修改"), can("events") && h("button", { className: "quiet compact", onclick: () => eventForm(event, true) }, "複製成新活動"))),
       h("section", { className: "stack" }, h("div", {}, h("h2", {}, "會員名單"), h("p", { className: "soft small" }, event.past ? "點名字可以補登出席或撤銷" : "點名字可以代為登記或協助簽到")), wall(event, people, detail, again)),
       can("events") && !event.past && h("section", { className: "panel" },
@@ -286,11 +325,12 @@
     setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 30000);
   }
 
-  function exportEvent(event, totals, people) {
-    download([["姓名", "英文名", "回覆", "攜伴大人", "小孩", "素食", "合計", "同行者", "簽到時間"],
+  function exportEvent(event, totals, people, tally) {
+    const { questions } = event;
+    download([["姓名", "英文名", "回覆", "攜伴大人", "小孩", "素食", "合計", "同行者", ...questions.map(question => question.name), "簽到時間"],
       ...people.map(({ reply, arrival, ...person }) => [person.name, person.english, !reply ? "未回覆" : reply.going ? "參加" : "不克出席",
-        ...(reply && reply.going ? [reply.adults, reply.children, reply.vegetarian, reply.total, reply.guests] : ["", "", "", "", ""]), arrival ? time.short(arrival.at) : ""]),
-      ["合計", `${totals.members} 位會員`, "", totals.adults, totals.children, totals.vegetarian, totals.total, "", ""]], `${event.start_at.slice(0, 10)} ${event.title}`);
+        ...(reply && reply.going ? [reply.adults, reply.children, reply.vegetarian, reply.total, reply.guests, ...questions.map(question => reply.answers[question.id].map(answer => answer || "未填").join("、"))] : ["", "", "", "", "", ...questions.map(() => "")]), arrival ? time.short(arrival.at) : ""]),
+      ["合計", `${totals.members} 位會員`, "", totals.adults, totals.children, totals.vegetarian, totals.total, "", ...tally.map(row => (row.free ? "" : row.groups.filter(group => group.count).map(group => `${group.value} ${group.count}`).join("、"))), ""]], `${event.start_at.slice(0, 10)} ${event.title}`);
   }
 
   /* ---------- 會員 ---------- */
@@ -323,7 +363,6 @@
       name: input("name", { required: true, maxLength: 30 }), english: input("english", { maxLength: 30, placeholder: "例如 David" }),
       phone: input("phone", { type: "tel", inputMode: "numeric" }), birthday: input("birthday", { placeholder: "例如 7/27" })
     };
-    const active = h("input", { type: "checkbox", checked: value.active });
     const greet = h("input", { type: "checkbox", checked: value.greet });
     const close = dialog(member ? label(member) : "新增會員",
       member && h("div", { className: "row between" }, h("span", { className: member.bound ? "tag good" : "tag" }, member.bound ? `LINE：${member.line_name || "已綁定"}` : "尚未綁定 LINE"),
@@ -335,14 +374,21 @@
           }) }, "產生邀請連結")),
       h("form", { className: "stack", onsubmit: run(async () => {
         const values = Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value]));
-        const result = await api("saveMember", { ...values, memberId: member && member.member_id, active: active.checked, greet: greet.checked });
+        const result = await api("saveMember", { ...values, memberId: member && member.member_id, active: value.active, greet: greet.checked });
         close();
         await reload();
         membersPage();
         toast(result.message);
       }) }, h("div", { className: "fields" }, h("label", {}, "姓名", fields.name), h("label", {}, "英文名", fields.english),
         h("label", {}, "手機", fields.phone), h("label", {}, "生日", fields.birthday)),
-      h("label", { className: "check" }, active, "目前是會員"), h("label", { className: "check" }, greet, "送生日祝福"), h("button", {}, "儲存")));
+      h("label", { className: "check" }, greet, "送生日祝福"), h("button", {}, "儲存")),
+      member && h("div", { className: "setting" }, h("div", { className: "small soft" }, member.active ? "移除後就不能報名，也不列入名單" : "目前已離會"),
+        h("div", { className: "row" }, !member.active && h("button", { className: "plain compact", onclick: run(async () => { await save("setActive", { memberIds: [member.member_id], active: true }, membersPage); close(); }) }, "恢復會員"),
+          member.active && h("button", { className: "warn compact", onclick: run(async () => {
+            if (!await confirm("移除這位會員？", `${label(member)}\n沒有活動紀錄的會直接刪除；有報名或出席紀錄的改列「已離會」，過去的統計不變，之後也能恢復。`, "移除會員", true)) return;
+            await save("removeMember", { memberId: member.member_id }, membersPage);
+            close();
+          }) }, "移除會員"))));
   }
 
   function membersPage(preset) {
@@ -369,8 +415,8 @@
     if (typeof preset === "number") { list.querySelector("select[aria-label=篩選]").value = preset; redraw(); }
     frame("members",
       data.applications.length > 0 && h("section", { className: "stack" }, h("h2", {}, "等待確認身分"), data.applications.map(applicationRow)),
-      h("section", { className: "stack" }, h("div", { className: "row between" }, h("div", {}, h("h1", {}, "會員名單"), h("p", { className: "soft num" }, `共 ${active.length} 位，已綁定 LINE ${active.filter(member => member.bound).length} 位`)),
-        h("div", { className: "row" }, h("button", { className: "quiet compact", onclick: () => { picking = !picking; bar.hidden = !picking; redraw(); } }, "批次設定"), h("button", { className: "quiet compact", onclick: run(inviteList) }, "邀請綁定"), h("button", { className: "quiet compact", onclick: exportMembers }, "匯出"), h("button", { className: "plain compact", onclick: rosterForm }, "匯入名冊"), h("button", { className: "compact", onclick: () => memberForm() }, "新增會員"))),
+      h("section", { className: "stack" }, h("div", { className: "row between" }, h("div", {}, h("h1", {}, "會員名單"), h("p", { className: "soft num" }, `共 ${active.length} 位，已綁定 LINE ${active.filter(member => member.bound).length} 位。點名字可以修改或移除`)),
+        h("div", { className: "row" }, h("button", { className: "quiet compact", onclick: () => { picking = !picking; bar.hidden = !picking; redraw(); } }, "批次移除"), h("button", { className: "quiet compact", onclick: run(inviteList) }, "邀請綁定"), h("button", { className: "quiet compact", onclick: exportMembers }, "匯出"), h("button", { className: "plain compact", onclick: rosterForm }, "匯入名冊"), h("button", { className: "compact", onclick: () => memberForm() }, "新增會員"))),
       bar, list));
   }
 
@@ -529,7 +575,7 @@
       [check.bot, check.bot ? `官方帳號：${check.bot}` : "官方帳號", "權杖無法使用，請到 LINE 重新發行"],
       [check.right, "是指定的官方帳號", /^\d+$/.test(check.channel) ? `這個權杖不屬於頻道 ${check.channel}，請重新複製` : "設定檔還沒填官方帳號的 Channel ID；權杖不用重新複製"],
       [check.known, "認得您的 LINE", "請先把官方帳號加為好友。已經是好友的話，代表登入和機器人不在同一個 Provider，請先不要接上"],
-      [check.mine, "訊息送到本系統", "按下方按鈕切換"]
+      [check.mine, "訊息送到本系統", "最後一步：按下方「接上機器人」，LINE 的訊息才會送來這裡，選單也會一起裝好"]
     ];
     const ready = check.token && check.secret && check.bot && check.right && check.known;
     const wait = items.findIndex(([ok]) => !ok);

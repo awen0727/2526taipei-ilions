@@ -3,6 +3,7 @@ import { all, audit, byName, fail, first, fullName, honor, now, run, setting, ta
 import { adminOf, can, liffUrl, memberOf } from "./auth.js";
 import { exactMatch, memberReply, partyText, regOpen, replyOf, requireEvent, resolveApplication, totals, upcoming } from "./core.js";
 import { birthdayCard, bubble, button, eventCard, heading, line, link, mapUrl, post, say, timeText, title } from "./flex.js";
+import { missing, questionsOf, readAnswers, tally, tallyText } from "./form.js";
 import { birthdayPeople, claim, notifyAdmins, release, replyLine } from "./line.js";
 
 const NONE = "目前沒有近期活動。";
@@ -141,7 +142,7 @@ async function postback(context, [action, eventId, a, b]) {
     return say(`${event.title}\n已為您報名，${partyText(value)}。\n\n有親友同行，或有人吃素嗎？`, [post("只有我，葷食", `set|${eventId}|only|0`), post("有同行或吃素", `edit|${eventId}`)]);
   }
   if (action === "edit") return ask(event, 0, current);
-  if (a === "only") return done(event, await memberReply(env, event, member, { going: true }));
+  if (a === "only") return done(env, member, event, await memberReply(env, event, member, { going: true }));
   const step = Number(a);
   if (!STEPS[step] || !before?.going) fail("INPUT", "請先按「我會參加」");
   const next = { ...current, going: true, [STEPS[step][0]]: Number(b) };
@@ -149,11 +150,18 @@ async function postback(context, [action, eventId, a, b]) {
   const value = await memberReply(env, event, member, next);
   if (step < 2) return ask(event, step + 1, value);
   await notice(value);
-  return done(event, value);
+  return done(env, member, event, value);
 }
 
-const done = (event, value) => bubble(`報名完成，${partyText(value)}`, [heading("報名完成"), title(event.title), line(timeText(event.start_at)), line(partyText(value), { weight: "bold", color: "#004999" }), line(`本人 1 位、攜伴大人 ${value.adults} 位、小孩 ${value.children} 位`, { size: "sm" })],
-  [button(post("修改同行人數", `edit|${event.event_id}`)), button(post("地點、費用、停車", `info|${event.event_id}`))]);
+/** 餐點、尺寸等項目在聊天室不好填，報名完成後請會員到網頁補上。 */
+async function done(env, member, event, value) {
+  const questions = await questionsOf(env, event.event_id);
+  const row = questions.length && await first(env, "SELECT answers FROM answers WHERE event_id = ? AND member_id = ?", event.event_id, member.member_id);
+  const todo = questions.length ? missing(questions, readAnswers(questions, JSON.parse(row?.answers || "{}"), value.total)) : [];
+  return card(event, value, todo, liffUrl(env));
+}
+const card = (event, value, todo, url) => bubble(`報名完成，${partyText(value)}`, [heading("報名完成"), title(event.title), line(timeText(event.start_at)), line(partyText(value), { weight: "bold", color: "#004999" }), line(`本人 1 位、攜伴大人 ${value.adults} 位、小孩 ${value.children} 位`, { size: "sm" }), ...(todo.length ? [line(`還要請您選：${todo.join("、")}`, { weight: "bold", color: "#C8233F" })] : [])],
+  [...(todo.length ? [button(link("填寫登記項目", url), true)] : []), button(post("修改同行人數", `edit|${event.event_id}`)), button(post("地點、費用、停車", `info|${event.event_id}`))]);
 
 /* ---------- 管理者一對一 ---------- */
 const ADMIN = {
@@ -162,9 +170,10 @@ const ADMIN = {
     if (!event) return say(NONE);
     const sum = await totals(env, event.event_id);
     const silent = (await silentOf(env, event)).length;
+    const stats = await tally(env, event.event_id, await questionsOf(env, event.event_id));
     const buttons = can(admin, "events") ? [button(post(event.reg_status === "open" ? "關閉報名" : "開放報名", `reg|${event.event_id}|${event.reg_status === "open" ? "closed" : "open"}`)), button(say1("看未回覆名單", "未回覆"))] : [button(say1("看未回覆名單", "未回覆"))];
     return bubble(`${event.title} 共 ${sum.total} 位`, [heading("訂餐人數"), title(event.title), line(timeText(event.start_at)), line(`共 ${sum.total} 位`, { size: "xxl", weight: "bold", color: "#004999" }),
-      line(`會員 ${sum.members}、攜伴大人 ${sum.adults}、小孩 ${sum.children}`), line(`素食 ${sum.vegetarian} 位`), line(`不克出席 ${sum.declined} 位，尚未回覆 ${silent} 位`)], buttons);
+      line(`會員 ${sum.members}、攜伴大人 ${sum.adults}、小孩 ${sum.children}`), line(`素食 ${sum.vegetarian} 位`), ...stats.filter(row => !row.free).map(row => line(tallyText(row))), line(`不克出席 ${sum.declined} 位，尚未回覆 ${silent} 位`)], buttons);
   },
   async 今日簽到({ env }) {
     const event = (await upcoming(env, 3)).find(item => item.start_at.slice(0, 10) === today());

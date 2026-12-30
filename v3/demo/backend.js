@@ -1,6 +1,7 @@
 /** 示範版：在瀏覽器內執行真正的後端程式與 SQLite，只把 LINE 伺服器換成模擬。資料全是虛構。 */
 import worker from "../src/index.js";
 import { MENUS, MENU_CELLS } from "../src/line.js";
+import { FORM_TABLES } from "../src/form.js";
 import { checkinToken } from "../src/auth.js";
 import { clock, hmac, shift, taipei, termEnd, termOf, today } from "../src/util.js";
 
@@ -17,6 +18,7 @@ export async function create(SQL, schema) {
   if (taipei().slice(11) < "10:00") clock.offset = Date.parse(`${today()}T10:05:00+08:00`) - Date.now();
   const db = new SQL.Database();
   db.run(schema);
+  FORM_TABLES.forEach(sql => db.run(sql));
   let replies = [];
   let used = 37;
   let hooked = "https://old.invalid";
@@ -64,6 +66,9 @@ export async function create(SQL, schema) {
   reply("EV3", some(5, 2)); seen("EV3", some(5, 2).filter(i => i % 7 !== 4), today(-14));
   reply("EVtoday", [1, 2, 3, 4, 6, 7, 8, 9, 12, 13, 15, 17, 20, 21, 24], [9, 17]); seen("EVtoday", [1, 6, 8, 12, 15], day);
   reply("EVnext", [1, 2, 4, 6, 7, 10, 11, 14, 19], [7]);
+  const meal = { id: "Qmeal", name: "餐點", options: ["牛肉", "雞肉", "魚", "素食"], each: true };
+  insert("forms", [{ event_id: "EVtoday", questions: JSON.stringify([meal, { id: "Qsize", name: "衣服尺寸", options: ["S", "M", "L", "XL"], each: false }, { id: "Qdiy", name: "DIY 想做什麼", options: [], each: false }]) }]);
+  insert("answers", [1, 2, 3, 4, 6, 7, 8, 12, 13, 15].map((i, n) => ({ event_id: "EVtoday", member_id: `P${i + 1}`, answers: JSON.stringify({ Qmeal: Array.from({ length: 5 }, (_, k) => meal.options[(n + k) % 4]), Qsize: ["SMLL"[n % 4]], Qdiy: n % 4 ? [""] : ["皮革鑰匙圈"] }) })));
   const term = termEnd(termOf());
   insert("admins", [["Uowner", "示範總管理者", 1, ""], ["Uevents", "示範活動組", 0, "events"], ["Umembers", "示範會籍組", 0, "members"], ["Uonsite", "示範現場組", 0, "onsite"]]
     .map(([user, name, owner, perms]) => ({ admin_id: `AD${user}`, line_user_id: user, name, owner, perms, expires_on: owner ? "" : term })));

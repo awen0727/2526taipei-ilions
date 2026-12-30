@@ -1,5 +1,6 @@
 /** 報名、簽到、統計的共用規則；網頁和 LINE Bot 都走這裡。 */
 import { all, fail, first, now, run, taipei, text, today } from "./util.js";
+import { saveAnswers } from "./form.js";
 
 export const regOpen = event => event.status === "active" && event.reg_status === "open" && taipei() < event.reg_deadline;
 export const checkinOpen = event => event.status === "active" && event.checkin_status === "open" && event.start_at.slice(0, 10) === today();
@@ -45,7 +46,9 @@ export async function saveReply(env, event, member, input, recordedBy) {
   await run(env, `INSERT INTO registrations (event_id, member_id, going, adults, children, vegetarian, guests, recorded_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (event_id, member_id) DO UPDATE SET going = excluded.going, adults = excluded.adults, children = excluded.children, vegetarian = excluded.vegetarian, guests = excluded.guests, recorded_by = excluded.recorded_by, updated_at = excluded.updated_at`,
   event.event_id, member.member_id, going ? 1 : 0, adults, children, vegetarian, guests, recordedBy, now());
-  return party({ going, adults, children, vegetarian, guests });
+  const value = party({ going, adults, children, vegetarian, guests });
+  await saveAnswers(env, event.event_id, member.member_id, value.total, input.answers);
+  return value;
 }
 
 export async function memberReply(env, event, member, input) {
