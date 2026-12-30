@@ -96,19 +96,23 @@ export async function undoCheckin(env, payload, admin) {
 
 export async function saveEvent(env, payload, admin) {
   const startAt = localTime(payload.start_at, "活動時間");
+  const old = payload.eventId ? await requireEvent(env, payload.eventId) : null;
+  const moved = !old || old.start_at !== startAt;
+  // 截止時間原本是自動算的，活動改期時就重新算，不會留在舊日期
+  const auto = !payload.reg_deadline || (moved && old && payload.reg_deadline === old.reg_deadline && old.reg_deadline === shift(old.start_at, -90));
   const link = text(payload.link_url, 500);
   if (link && !/^https:\/\/\S+$/.test(link)) fail("INPUT", "連結需以 https:// 開頭");
   const values = {
     title: text(payload.title, 60, "活動名稱"), start_at: startAt, location: text(payload.location, 60), address: text(payload.address, 100), note: text(payload.note, 500),
     fee: text(payload.fee, 200), dress: text(payload.dress, 200), parking: text(payload.parking, 200), link_url: link,
-    reg_deadline: payload.reg_deadline ? localTime(payload.reg_deadline, "回覆截止時間") : shift(startAt, -90)
+    reg_deadline: auto ? shift(startAt, -90) : localTime(payload.reg_deadline, "回覆截止時間")
   };
   if (values.reg_deadline > startAt) fail("INPUT", "回覆截止時間不能晚於活動時間");
+  if (!auto && (moved || values.reg_deadline !== old.reg_deadline) && startAt > taipei() && values.reg_deadline <= taipei()) fail("INPUT", "回覆截止時間已經過了，請檢查年份和日期，或清空讓系統自動設定");
   const questions = payload.questions === undefined ? null : cleanQuestions(payload.questions); // 先檢查，內容有誤就整筆不存
   const keys = Object.keys(values);
   const eventId = payload.eventId || id("EV");
-  if (payload.eventId) {
-    await requireEvent(env, eventId);
+  if (old) {
     await run(env, `UPDATE events SET ${keys.map(key => `${key} = ?`).join(", ")} WHERE event_id = ?`, ...Object.values(values), eventId);
   } else await run(env, `INSERT INTO events (${keys.join(", ")}, event_id, created_at) VALUES (${keys.map(() => "?").join(", ")}, ?, ?)`, ...Object.values(values), eventId, now());
   if (questions) await saveQuestions(env, eventId, questions);

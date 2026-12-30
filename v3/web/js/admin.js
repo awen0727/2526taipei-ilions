@@ -305,7 +305,7 @@
           can("events") && h("button", { className: "quiet compact", onclick: () => eventForm(event) }, "修改"), can("events") && h("button", { className: "quiet compact", onclick: () => eventForm(event, true) }, "複製成新活動"))),
       h("section", { className: "stack" }, h("div", {}, h("h2", {}, "會員名單"), h("p", { className: "soft small" }, event.past ? "點名字可以補登出席或撤銷" : "點名字可以代為登記或協助簽到")), wall(event, people, detail, again)),
       can("events") && !event.past && h("section", { className: "panel" },
-        !canceled && toggle("reg_status", "報名", `回覆截止 ${time.short(event.reg_deadline)}`), !canceled && toggle("checkin_status", "簽到", "只限活動當天"),
+        !canceled && toggle("reg_status", "報名", `回覆截止 ${time.full(event.reg_deadline)}${event.reg_status === "open" && !event.reg_open ? "，已經過了，會員無法報名。請按「修改」調整" : ""}`), !canceled && toggle("checkin_status", "簽到", "只限活動當天"),
         h("div", { className: "setting" }, h("div", {}, h("strong", {}, canceled ? "恢復活動" : "取消活動"), h("div", { className: "small soft" }, "報名資料會保留")),
           h("button", { className: canceled ? "plain compact" : "warn compact", onclick: run(async () => {
             if (!canceled && !await confirm("取消這場活動？", `${event.title}\n會員會看到「活動已取消」。系統不會自動通知，請另外發訊息。`, "取消活動", true)) return;

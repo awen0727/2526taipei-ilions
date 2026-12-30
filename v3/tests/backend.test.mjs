@@ -241,3 +241,16 @@ test("登記項目：依人數填寫、統計、改人數與改選項都不出�
   await call("Ua", "rsvp", { eventId, going: false });
   assert.deepEqual(await rows("SELECT member_id FROM answers"), [{ member_id: "C" }]);
 });
+
+test("活動改期時，自動算的回覆截止會跟著改；已過的截止時間會被擋下", async () => {
+  const { call, env } = await setup();
+  const base = { title: "測試", location: "餐廳" };
+  const { eventId } = await call("Uo", "saveEvent", { ...base, start_at: "2020-01-05T18:00" });
+  const read = () => env.DB.prepare("SELECT reg_deadline FROM events WHERE event_id = ?").bind(eventId).first("reg_deadline");
+  assert.equal(await read(), "2020-01-05T16:30");
+  await call("Uo", "saveEvent", { ...base, eventId, start_at: "2090-01-05T18:00", reg_deadline: "2020-01-05T16:30" });
+  assert.equal(await read(), "2090-01-05T16:30");
+  assert.match((await call("Uo", "saveEvent", { ...base, eventId, start_at: "2090-01-05T18:00", reg_deadline: "2020-01-05T12:00" })).error, /已經過了/);
+  await call("Uo", "saveEvent", { ...base, eventId, start_at: "2090-01-06T18:00", reg_deadline: "2090-01-04T12:00" });
+  assert.equal(await read(), "2090-01-04T12:00");
+});
