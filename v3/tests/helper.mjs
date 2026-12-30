@@ -23,6 +23,7 @@ export async function setup() {
     FETCH: async (url, options = {}) => {
       const path = url.replace(/^https:\/\/[^/]+\/(v2\/bot\/)?/, "");
       if (path === "oauth2/v2.1/verify") { const token = options.body.get("id_token"); return token.startsWith("U") ? Response.json({ aud: "c", sub: token }) : new Response("", { status: 400 }); }
+      if (path === "oauth2/v2.1/token" && options.body.get("client_secret") !== "ls") return Response.json({ error: "invalid_client" }, { status: 400 });
       if (path === "oauth2/v2.1/token") return options.body.get("code") === "good" && options.body.get("client_secret") === "ls" && options.body.get("redirect_uri") === "https://new/" ? Response.json({ id_token: "Uo" }) : new Response("", { status: 400 });
       if (path === "message/quota") return Response.json({ type: "limited", value: line.quota });
       if (path === "message/quota/consumption") return Response.json({ totalUsage: line.used });

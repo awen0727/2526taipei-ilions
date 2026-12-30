@@ -8,7 +8,11 @@ export const PERMS = { events: "活動管理", members: "會籍管理", onsite: 
 async function exchange(env, code) {
   if (!env.SITE_URL || !env.LINE_LOGIN_CHANNEL_SECRET) fail("LOGIN", "網站尚未設定 LINE 登入");
   const response = await (env.FETCH || fetch)("https://api.line.me/oauth2/v2.1/token", { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: `${env.SITE_URL}/`, client_id: env.LINE_LOGIN_CHANNEL_ID, client_secret: env.LINE_LOGIN_CHANNEL_SECRET }) });
-  if (!response.ok) fail("LOGIN", "LINE 登入沒有完成，請再試一次");
+  if (!response.ok) {
+    const { error } = await response.json().catch(() => ({}));
+    // invalid_client 是密鑰與頻道不符，重試沒有用；其他多半是登入碼過期或重複使用
+    fail("LOGIN", error === "invalid_client" ? "LINE_LOGIN_CHANNEL_SECRET 與登入頻道不符，請管理者重新設定" : "LINE 登入沒有完成，請再試一次");
+  }
   return (await response.json()).id_token || "";
 }
 

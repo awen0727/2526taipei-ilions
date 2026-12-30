@@ -12,6 +12,8 @@ test("LINE 內用 LIFF、其他瀏覽器用網頁登入；對外連結一律走 
   assert.equal((await ask(ready, { action: "adminData", session })).appUrl, "https://liff.line.me/liff");
   assert.ok((await ask(ready, { action: "login", idToken: "Uo" })).session);
   assert.equal((await ask(ready, { action: "login", code: "bad" })).code, "LOGIN");
+  assert.match((await ask(ready, { action: "login", code: "bad" })).error, /再試一次/);
+  assert.match((await ask({ ...env, LINE_LOGIN_CHANNEL_SECRET: "wrong" }, { action: "login", code: "good" })).error, /LINE_LOGIN_CHANNEL_SECRET 與登入頻道不符/);
   assert.equal((await ask(env, { action: "login", code: "good" })).code, "LOGIN"); // 沒設定密鑰就不能用網頁登入
   assert.match(config, /webLogin/);
   assert.doesNotMatch(config, /secret/i);
